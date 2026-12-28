@@ -1,0 +1,28 @@
+{
+  "name": "audiator",
+  "version": "1.0.0",
+  "description": "Local MP3 library manager and player for macOS and mounted USB drives",
+  "main": "src/server/main.ts",
+  "scripts": {
+    "build": "esbuild src/ui/main.tsx --bundle --outfile=build/app.js && cp src/ui/index.html src/ui/app.css build/",
+    "start": "npm run build && tsx src/server/main.ts",
+    "check": "tsc --noEmit",
+    "test": "npm run check && node --import tsx --test test/*.test.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "AGPL-3.0-only",
+  "type": "commonjs",
+  "dependencies": {
+    "music-metadata": "^13.9.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "19.3.4",
+    "esbuild": "0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

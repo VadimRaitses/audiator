@@ -1,0 +1,11 @@
+dist/
+node_modules/
+
+audiator.sqlite*
+build/
+
+.DS_Store
+*.mp3
+*.MP3
+.env
+.env.*

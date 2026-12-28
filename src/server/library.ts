@@ -1,0 +1,251 @@
+import { mediaTags } from './media'
+import { playlistAudio } from './playlists'
+import { audioMime, convertible } from '../formats'
+import { legacyText } from './id3v1'
+import { isReadOnly } from './volume'
+import fs from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { readMetadata, repairCandidate, updateTag } from './tag-file'
+import { directPath, backupRoot, stamp, tracks, message, type Library } from './state'
+import { cacheUpdates, cacheTrack, loadFolders, storeFolder, storeBranch, view } from './catalog'
+import { DatabaseSync } from 'node:sqlite'
+import type { Track } from '../model'
+
+export function active(){
+  if (!library) throw Error('Choose a library first')
+  return library
+}
+export function snapshot(){
+  return library ? view(library) : {}
+}
+export let library: Library | undefined
+const databasePath = path.resolve('audiator.sqlite')
+
+export async function restoreLibrary(database = databasePath) {
+  if (library) return snapshot()
+  if (!existsSync(database)) return null
+
+  const db = new DatabaseSync(database,{readOnly:true})
+  let root:string
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='trees'").get()) return null
+    const roots = db.prepare('SELECT root FROM trees LIMIT 2').all()
+    if (roots.length !== 1 || typeof roots[0].root !== 'string') return null
+    root = roots[0].root
+  } finally {
+    db.close()
+  }
+
+  try {
+    if (!await directPath(root)) return null
+    return await scan(root,database)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code && ['ENOENT','ENOTDIR','EACCES','EPERM','ENODEV'].includes(code)) return null
+    throw error
+  }
+}
+
+export async function scan(root:string, database = databasePath) {
+  root = await fs.realpath(root)
+  
+  const db = new DatabaseSync(database)
+  try {
+    const folders = loadFolders(db,root)
+    const current: Library = {root,db,folders,readOnly:await isReadOnly(root),session:randomUUID(),loaded:new Set(),rows:[],other:new Map()}
+    const result = await folder('',true,current)
+    library?.db.close()
+    playlistAudio.clear()
+    library = current
+    return result
+  } catch(error) { db.close(); throw error }
+}
+
+async function readDirectory(root:string, relative:string, next:typeof tracks, existing?:Map<string,Track>, only?:string) {
+  const dir = path.resolve(root,relative)
+  const rows:Track[] = []
+  if (!await directPath(dir)) throw Error('Folder changed. Choose the drive again.')
+  const entries = (await fs.readdir(dir,{withFileTypes:true})).filter(e=>
+    !e.name.startsWith('.') && path.join(dir,e.name)!==backupRoot)
+  const children = new Set(entries.filter(e=>e.isDirectory()).map(e=>path.join(relative,e.name)))
+  const names = entries.filter(e=>e.isFile() && audioMime(e.name)).map(e=>path.join(relative,e.name))
+  for (const name of names) {
+    const file = path.join(root,name)
+    if (only && name!==only) continue
+    if (file.startsWith(backupRoot + '/')) continue
+    const id = randomUUID()
+    try {
+      const before = await stamp(file)
+      const previous = existing?.get(name)
+      if (previous?.id && tracks.get(previous.id)?.before.key === before.key) {
+        rows.push(previous)
+        continue
+      }
+      if (!/\.mp3$/i.test(name)) {
+        const tags = await mediaTags(file)
+        next.set(id,{file,name,before,legacy:false,untagged:false,footerTitle:false})
+        rows.push({id,name,...tags,title:tags.title || path.basename(name)})
+        continue
+      }
+      const { common: c, format, native } = await readMetadata(file)
+      if (format.container !== 'MPEG') throw Error('Unsupported audio')
+      const untagged = format.tagTypes?.length === 0
+      const legacy = untagged || (format.tagTypes?.length === 1 && format.tagTypes[0] === 'ID3v1')
+      // A partial ID3v2 tag can inherit individual fields from the ID3v1 footer.
+      const footer = native.ID3v1 || []
+      for (const key of ['title','artist','album'] as const) {
+        const value = c[key]
+        if (legacy || (value && footer.some(tag=>tag.id===key && tag.value===value) &&
+            /[À-ÿ]{3}/.test(value))) {
+          c[key] = legacyText(value,name)
+        }
+      }
+      const footerTitle = footer.some(tag=>tag.id==='title') &&
+        !Object.entries(native).some(([type,tags])=>type!=='ID3v1' &&
+          tags.some(tag=>['TIT2','TT2','TITLE'].includes(tag.id.toUpperCase())))
+      next.set(id, { file, name, before, legacy, untagged, footerTitle })
+      rows.push({ id,name,legacy,title:c.title || path.basename(name),artist:c.artist,album:c.album,genres:c.genres,genre:c.genres?.join(', ') })
+    } catch (e) { rows.push({name,error:message(e)}) }
+  }
+  const other = entries.filter(e=>e.isFile() && !/\.mp3$/i.test(e.name))
+  return {children,rows,other:[other.length,other.filter(e=>convertible(e.name)).length] as [number,number]}
+}
+
+export async function folder(relative:string, open:boolean, current:Library=active()) {
+  const {root,folders,loaded} = current
+  if (relative && !folders.has(relative)) throw Error('Unknown folder')
+  const dir = path.resolve(root,relative || '.')
+  if (typeof relative !== 'string' || dir !== path.join(root,relative || '.') ||
+      path.relative(root,dir).split(path.sep).includes('..')) throw Error('Invalid folder')
+  const rows: Track[] = [], next: typeof tracks = new Map()
+  const read = open && !loaded.has(relative)
+  if (read) {
+    const {children,rows:found,other} = await readDirectory(root,relative,next)
+    current.other.set(relative,other)
+    for (const row of found) rows.push(row)
+    for (const key of folders.keys()) {
+      const rest = relative ? key.slice(relative.length+1) : key
+      if ((!relative || key.startsWith(relative+'/')) && !children.has(path.join(relative,rest.split('/')[0])))
+        folders.delete(key)
+    }
+    for (const key of children) if (!folders.has(key)) folders.set(key,false)
+  }
+  if (relative) folders.set(relative,open)
+  storeFolder(current,relative,read ? rows : undefined)
+  if (read) {
+    for (const row of rows) current.rows.push(row)
+  }
+  if (!relative) tracks.clear()
+  for (const [id,track] of next) tracks.set(id,track)
+  if (read) loaded.add(relative)
+  return view(current,rows)
+}
+
+
+// Stage the refreshed branch before replacing any live playback IDs or catalog rows.
+export async function syncFolder(relative:string) {
+  const current = active()
+  const {root,folders} = current
+  if (typeof relative !== 'string' || (relative && !folders.has(relative)) ||
+      path.isAbsolute(relative) || (relative && relative.split('/').some(part=>!part || part==='..' || part==='.')))
+    throw Error('Unknown folder')
+  const inside = (name:string) => !relative || name===relative || name.startsWith(relative+'/')
+  const existing = new Map(current.rows.map(row=>[row.name,row]))
+  const next:typeof tracks = new Map()
+  const refreshed:Track[] = []
+  const branch = new Map([...folders].filter(([name])=>!inside(name)))
+  const loaded = new Set([...current.loaded].filter(name=>!inside(name)))
+  const other = new Map([...current.other].filter(([name])=>!inside(name)))
+  const pending = [relative]
+  while (pending.length) {
+    const dir = pending.pop()!
+    const {children,rows,other:counts} = await readDirectory(root,dir,next,existing)
+    other.set(dir,counts)
+    if (dir) branch.set(dir,folders.get(dir) ?? false)
+    loaded.add(dir)
+    for (const child of children) pending.push(child)
+    for (const row of rows) refreshed.push(row)
+  }
+  const remaining = current.rows.filter(row=>!inside(row.name))
+  const updated = {...current,folders:branch,loaded,other,rows:remaining.concat(refreshed),
+    readOnly:await isReadOnly(root)}
+  storeBranch(updated,relative,refreshed)
+  const keep = new Set(updated.rows.map(row=>row.id))
+  for (const id of tracks.keys()) if (!keep.has(id)) tracks.delete(id)
+  for (const [id,track] of next) tracks.set(id,track)
+  library = updated
+  return view(updated)
+}
+
+// Explicit inventory only reads directory entries, leaving MP3 loading on demand.
+export async function findOtherFolders() {
+  const current = active()
+  const pending = ['']
+  const other:Library['other'] = new Map()
+  const folders = new Map(current.folders)
+  let skipped = 0
+  while (pending.length) {
+    const relative = pending.pop()!
+    const dir = path.join(current.root,relative)
+    try {
+      if (!await directPath(dir)) throw Error('Folder changed')
+      const entries = await fs.readdir(dir,{withFileTypes:true})
+      let total = 0, audio = 0
+      for (const entry of entries) {
+        if (entry.name.startsWith('.') || path.join(dir,entry.name)===backupRoot) continue
+        if (entry.isDirectory()) {
+          const child = path.join(relative,entry.name)
+          if (!folders.has(child)) folders.set(child,false)
+          pending.push(child)
+        } else if (entry.isFile() && !/\.mp3$/i.test(entry.name)) {
+          total++
+          if (convertible(entry.name)) audio++
+        }
+      }
+      if (total) other.set(relative,[total,audio])
+    } catch (error) {
+      if (!relative) throw error
+      skipped++
+    }
+  }
+  current.other = other
+  current.folders = folders
+  storeFolder(current,'')
+  return {library:view(current),skipped}
+}
+
+
+// Only retry a known row. Never accept a filesystem path supplied by the client.
+export async function tryFix(name:string,applyId?:string) {
+  const current = active()
+  const row = current.rows.find(item=>item.name===name)
+  if (!row) throw Error('Unknown track. Sync this folder first.')
+  current.readOnly = await isReadOnly(current.root)
+  if (!row.id) {
+    if (applyId!==undefined) throw Error('Track changed. Check it again.')
+    const next:typeof tracks = new Map()
+    const dir = path.dirname(row.name)
+    const result = await readDirectory(current.root,dir==='.'?'':dir,next,undefined,row.name)
+    const fresh = result.rows[0]
+    if (!fresh?.id) throw Error((fresh?.error || 'Track missing')+'. No verified repair available. Sync the folder if the file moved.')
+    cacheTrack(current,fresh)
+    tracks.set(fresh.id,next.get(fresh.id)!)
+    current.rows[current.rows.indexOf(row)] = fresh
+    return {library:view(current),outcome:'reloaded'}
+  }
+  if (!/\.mp3$/i.test(name)) throw Error('Counter repair applies only to MP3s.')
+  const track = tracks.get(row.id)
+  if (!track || (await stamp(track.file)).key!==track.before.key)
+    throw Error('File changed. Sync this folder first.')
+  if (applyId===undefined) {
+    return {library:view(current),outcome:await repairCandidate(track.file) ? 'counter' : 'none'}
+  }
+  if (applyId!==row.id) throw Error('Track changed. Check it again.')
+  if (current.readOnly) throw Error('Drive is read-only.')
+  await updateTag(track.file,track.before.key,{}, {...track,footerOnly:false,repairCounter:true})
+  track.before = await stamp(track.file)
+  cacheUpdates(current,[row])
+  return {library:view(current),outcome:'fixed'}
+}

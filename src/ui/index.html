@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Audiator · Music library</title>
+<meta name="token" content="TOKEN">
+<meta name="color-scheme" content="light dark">
+<script>
+  const theme = document.cookie.match(/(?:^|; *)audiator_theme=(dark|light|system)(?:;|$)/)
+  document.documentElement.dataset.theme = theme?.[1] || 'system'
+</script>
+<link rel="stylesheet" href="/app.css">
+<div id="root"></div>
+<script src="/app.js"></script>

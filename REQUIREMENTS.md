@@ -1,0 +1,148 @@
+# Audiator functional requirements
+
+## Implemented
+
+### Audio formats
+
+- Include MP3, FLAC, WAV, ALAC in M4A, AAC, APE, Ogg, Opus, AIFF, WMA, MP2, AC3, DTS and DSD tracks in DSF or DFF files in the normal track table. Support browsing, filtering, playback, album organization and playlists across formats. Exclude disc images and CUE sheets.
+- Serve original bytes using the matching audio MIME type. For unsupported codecs, allow FFprobe metadata fallback and FFmpeg streaming previews at 320 kbps without saving converted files.
+- Allow MP3 and native FLAC tag writes together. Block the whole edit if a selection includes another format. Preserve FLAC audio offsets and unrelated metadata, verify updated comments and reject insufficient padding.
+- Leave recognized library formats unchecked by default when reviewing the general non-MP3 inventory. Follow confirmed replacements in local playlists.
+
+### Library selection and persistence
+
+- Select a local music folder or mounted USB player on macOS. Read only the top level initially.
+- Store discovered folders and expansion states in project-local `audiator.sqlite`, keyed by selected root path. Restore the tree without rescanning descendants.
+- On startup, reopen the sole saved library if accessible. Otherwise keep manual selection available. Refreshes reuse the active session.
+- On same-tab refresh, restore the active drive, loaded tracks, selection, filters, sorting and unsaved tag fields without writing files. Keep drafts separate between library sessions.
+- Maintain a SQLite catalog of discovered tracks by root path. Offer editable artist, album and genre dropdowns from this catalog and update suggestions after saves.
+- Keep libraries separate by absolute path. The development database lives in the project root on the Mac. A different mount path identifies a separate library.
+- Refresh catalog entries when their folder loads. Suggestions from unopened folders may be stale.
+- Keep the active branch, checkboxes and drafts in browser session storage. Choosing a folder again starts a fresh session. Never apply drafts automatically.
+
+### Folder browsing and sync
+
+- Accept canonically equivalent Unicode path spellings when they identify the same filesystem object without symbolic links. Preserve the listed spelling for catalog and tree keys.
+
+- Expand and collapse folders independently. Load direct contents on demand and retain loaded tracks for the session.
+- Show only physical folders in the tree. Display expansion arrows only for known subfolders. Search loaded tracks, filter by artist, album, genre or missing tags, and sort by artist, genre, album, title or filename.
+- Offer folder sync on hover and keyboard focus. Reconcile moved, removed, changed and new files recursively within the chosen branch, preserving unaffected tracks and updating SQLite and playback paths.
+- Mark folders with successfully saved tags in blue and indicate changed subfolders on parent branches. Persist markers per library in SQLite.
+- Ignore hidden entries, including macOS system folders such as `.Trashes`, and skip symbolic links. Display unreadable tracks with an error and exclude them from selection.
+- Sync the common parent after moving files between folders outside Audiator. Sync **Loaded tracks** to refresh the entire root. Sync must leave music files untouched.
+
+### Search, filters and selection
+
+- Search the current branch’s loaded tracks by relative path, title, artist, album or genre, ignoring case. Show matching and loaded counts.
+- Narrow album choices by artist and reset the album when the artist changes. **Missing tags only** includes tracks missing artist, album or genre.
+- Offer ascending and descending artist and genre order, ascending album and title order, and folder and filename order. Provide **Clear filters**.
+- Show title and relative path together. Use the filename when no title is available. Allow individual selection and select-all for visible, readable tracks. Restrict bulk actions to visible checked tracks.
+
+### Metadata review
+
+- Pre-fill artist, album and genre from the current tree branch or selected tracks. Ignore missing tags and leave conflicting values blank. Keep drafts per branch and submit only explicit edits.
+- Edit artist, album and genre for one or multiple selected MP3 or FLAC files. Preserve blank fields, confirm changes, save without retaining copies of original files and report per-file failures. Reject files changed since loading.
+- Edit track titles for a single selected MP3 or FLAC file without renaming files. Keep title drafts separate per track.
+- Offer only standard genres when the selection includes ID3v1 tracks. Keep free-text genre editing for ID3v2 selections.
+- Highlight pending edits. Allow up to 500 characters per text field, subject to the tag’s byte limits. Show the target library, track count and proposed edits before writing.
+- Report saved, unchanged and failed counts. Keep failed tracks selected for correction. Report catalog failures separately from file write failures.
+
+### Track shortcuts
+
+- Offer **Try fix** on all track rows, including load failures. Retry unreadable files individually. Check for the known empty Helium2 counter and validate the frame layout and MPEG boundary. Require confirmation before removing the invalid header. Allow inspection on read-only drives and reject changed files.
+
+- Reveal row actions on hover or keyboard focus. Preview the filename without its MP3 or FLAC extension as a single-track title draft. Confirm deletion against the targeted row independently of checkbox selection.
+
+### Batch title editing
+
+- Preview each selected track’s current title and proposed filename-based title before saving. Strip only the final MP3 or FLAC extension and preserve punctuation and case.
+- Skip matching titles, preserve filenames and other metadata, and report individual write failures.
+- Apply **Titles from filenames** only after **Save titles** confirmation. This can replace meaningful titles as well as placeholders. For example, `Back in the U.K.mp3` supplies `Back in the U.K.`. Leave pending artist, album and genre edits unsaved.
+
+### Tag writing and compatibility
+
+- Save directly inside the existing ID3 area without loading the full MP3 or creating temporary files. Skip unchanged tracks and report insufficient tag space. Verify writes and batch successful catalog updates in one SQLite transaction after file processing.
+- Support in-place ID3v1 footer edits, preview likely Windows-1251 Cyrillic, and reject oversized fields or unsupported genres without truncation.
+- Decode likely Windows-1251 text inherited from an ID3v1 footer when ID3v2 supplies only some fields. Preserve the original files during scanning.
+- Preserve literal slashes in ID3v2.3 artist names such as AC/DC during scanning and save verification.
+- Append one ID3v1 footer on the first edit of an untagged MP3. Preserve every existing audio byte and reuse the footer for later edits.
+- Support standard ID3v2.3 and ID3v2.4 tags up to 32 MiB. Reuse padding, preserve unrelated frames and report additional space required when an edit cannot fit. Never shift the audio for a tag edit.
+- For ID3v1, limit title, artist and album to 30 bytes each in the 128-byte footer. Restrict genre to supported standard names. Treat legacy Cyrillic decoding as an estimate.
+- Warn users to keep the drive connected. Interrupting a direct write can damage metadata.
+- Recover ID3v2.3 tags with an empty Helium2 play counter immediately followed by a HeliumID private frame. Validate the remaining frames and preserve the counter header, private data and audio when editing.
+
+### Delayed MP3 audio
+
+- When a legacy or untagged file starts with unrelated bytes, verify three consecutive MPEG Layer III frames within a bounded scan before editing the footer. Preserve leading bytes and audio. This does not restore missing audio.
+- Search for the first valid frame sequence within the first 4 MiB. Reject footer edits when MPEG audio cannot be verified.
+
+### Playback
+
+- Place Previous, Play, Stop, Next and Shuffle above the library in place of the large heading. Follow visible folder tracks in table order, starting with the single checked track if present. Advance automatically, stopping at the end. Shuffle without repeats and keep navigation independent of edit checkboxes. Show title, artist, progress, elapsed time and duration. Stop resets playback. Changing selection must stop the previous track.
+- Stream audio on demand from registered tracks, including read-only drives.
+- Wrap manual Previous and Next at queue boundaries. Keep the current track when enabling shuffle during playback. Skip unavailable entries and show a playback error if streaming fails.
+
+### Playlists
+
+- Import UTF-8 M3U and M3U8 paths relative to the selected root. Match loaded tracks in order, deduplicate and confirm partial imports. Never fetch URLs or open arbitrary paths from a playlist.
+
+- Store named, ordered playlists in SQLite for each library root. Prevent duplicate tracks.
+- Open the playlist picker from a track’s hover action or the checked selection. Allow creating a playlist while adding tracks.
+- Support playback, renaming, reordering, removal and deletion. Removing playlist entries must leave audio files unchanged.
+- Follow album moves and track deletions made in Audiator. Mark missing files unavailable and skip them during playback.
+- Download UTF-8 M3U files with paths relative to the library root.
+- Trim names, require 1–100 characters, reject control characters and prevent duplicate names regardless of case. Show playlist counts and indicate when all targeted tracks are already present.
+- Open saved playlists without scanning every parent folder. Use the playlist order for playback. Confirm list deletion and keep audio files intact.
+- Keep lists local until the user downloads an M3U. Place the downloaded file at the selected library root for relative paths to resolve. Downloads do not automatically sync to the player.
+
+### Track deletion
+
+- Allow permanent deletion of one checked or directly targeted audio file after confirmation showing its full path. Default to Cancel. Reject read-only drives and changed or unknown files. Remove the deleted track from playback, the library and SQLite.
+
+### Organize by album
+
+- Preview moves for direct audio file children of a loaded writable folder using saved album tags. Let the user choose album groups before confirmation.
+- Preserve file contents and names. Skip missing tags, unsafe destinations and conflicts. Leave nested tracks untouched. Refresh the tree, playback paths and SQLite after moves.
+- Create or reuse album folders, group capitalization variants and replace reserved characters with hyphens. Show skip reasons. External playlists may require manual updates.
+
+### Non-MP3 files and conversion
+
+- Offer **To MP3** for checked convertible tracks across folders and **MP3** on folder hover or keyboard focus for recursive conversion. Preselect eligible sources in these explicit workflows. Show relative output paths, skipped conflicts and a final selection before encoding. Never re-encode existing MP3s.
+
+- Mark folders containing non-MP3 audio candidates separately from those containing only other non-MP3 files. Offer a filename inventory on demand and open a per-folder review dialog from the count.
+- Convert selected or all eligible audio to MP3 with progress and per-file results. Preserve originals by default. Only remove a source after explicit replacement confirmation, successful decoding and verification of the output, and a source identity check.
+- Protect existing MP3s and non-audio files. Allow inspection on read-only volumes. Sync the folder after conversion.
+- Allow a recursive inventory without loading every MP3. Report skipped folders. Distinguish direct matches from matches in descendants.
+- Recognize MPC, MPP, MP+, OGG, OGA, Opus, FLAC, WAV, WAVE, AIFF, AIF, M4A, AAC, WMA, APE, WV, ALAC, TTA, DSF, DFF, MP2, AC3 and DTS candidates. Actual decoding depends on FFmpeg.
+- Use FFmpeg with libmp3lame and FFprobe. Produce 320 kbps, 44.1 kHz stereo MP3s beside their sources. Use temporary output during conversion and leave conflicting destinations untouched.
+
+### USB management
+
+- Provide a macOS read-only troubleshooting tab with copyable commands for a user-specified volume. Never run disk commands automatically.
+- Warn when the selected macOS volume is mounted read-only. Allow browsing and disable saving.
+- Allow playback and inspection on read-only mounts. Block file writes, moves, conversion and deletion.
+- Provide external disk listing, volume inspection, unmount and writable remount commands. Validate identifiers such as `disk7s1` before enabling volume-specific copy buttons.
+- Explain hardware write protection, changing identifiers, closing open files, verifying the mount and reselecting the library after remounting.
+
+### Interface and local access
+
+- Fit the desktop interface to the viewport. Display the selected volume path beside the view tabs. Keep playback, filters and metadata controls visible while the folder tree and track list scroll independently. Keep USB help scrollable within the available window.
+- Display operation errors in a centered modal with scrollable details and a centered OK button. Keep the page height stable.
+- Offer System, Light and Dark themes across all tabs. Default to system appearance and remember the choice in the browser.
+- Present **Music library**, **Playlists** and **USB management** as separate tabs. Keep theme selection available across tabs.
+- Serve the interface locally. Validate the request origin and token for operations, reject stale library sessions and prevent overlapping mutations.
+
+## Requested next
+
+- Gradually load the entire selected library without requiring the user to open every folder. Show the top level first and keep browsing responsive while remaining tracks appear.
+- Include newly indexed tracks in search and filters as they become available. Once indexing completes, unopened folders must also be searchable.
+
+## Proposed for discussion
+
+- Automatically refresh new, modified or removed tracks on reconnect.
+- Prioritize the folder being viewed. Show indexing progress and allow pause and cancellation.
+
+## Deferred
+
+- Verify Shanling M0 Pura import paths against a playlist exported by the device.
+- Resume work on distributing a standalone macOS executable after core development. An optional local app build already exists.

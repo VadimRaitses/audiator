@@ -1,0 +1,141 @@
+# Audiator
+
+Audiator is a local music library manager for macOS. Browse folders on your Mac or a mounted USB player, listen to tracks, and edit MP3 and FLAC tags in your browser.
+
+[Getting started](#getting-started) · [Playlists](#playlists) · [MP3 conversion](#find-and-convert-non-mp3-files) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [AGPL-3.0](LICENSE)
+
+## Why Audiator exists
+
+Audiator started with a messy MP3 collection and a Shanling M0 Pura. Years of ripped CDs and downloaded music had left a mix of missing album tags, garbled Cyrillic titles and songs called `Track 05` even when the filename was `Back in the U.K.mp3`.
+
+The idea was to clean up the collection directly on the player’s storage, one folder at a time. You can listen to a track to identify it, recover its title from the filename, then fix the artist and album across the whole selection.
+
+![Audiator in dark mode showing the USB folder tree, track list, player and metadata editor](Screenshot%202026-12-28%20at%2016.46.46.png)
+
+## Getting started
+
+Install Node.js 24, npm and Make on macOS. From the project root, run the following commands.
+
+```sh
+make install
+make start
+```
+
+Audiator opens in your browser. Run `make start` for subsequent sessions. Press Control-C in Terminal to stop the server.
+
+### Clean up your first album
+
+1. Connect your player in USB storage mode or mount its microSD card. Click **Choose folder or USB drive** and select the music folder. You can also start with a folder on your Mac.
+2. Open an album in the folder tree. Press **Play** to listen, or use **Missing tags only** to find incomplete entries.
+3. Check the tracks you want to change. If filenames contain the correct song titles, choose **Titles from filenames**, check the preview and click **Save titles**.
+4. Select the tracks again to apply a shared artist, album or genre. Choose **Review changes** and confirm. Blank fields keep their existing values.
+5. Wait for saving to finish before ejecting the drive. If you move files in Finder, hover over their common parent folder and click **↻ Sync**.
+
+**Saving changes the original files in place.** Audiator keeps no backups and has no undo. If you want to experiment first, use a copy of an album.
+
+## Make commands
+
+| Command | Purpose | npm equivalent |
+| --- | --- | --- |
+| `make` or `make help` | List available commands. | — |
+| `make install` | Reinstall dependencies from the lockfile, replacing `node_modules/`. | `npm ci` |
+| `make start` | Start the local server and open the app in your browser. | `npm start` |
+| `make app` | Build `dist/Audiator.app` for macOS. | — |
+| `make test` | Run the Node.js test suite. | `npm test` |
+
+Install FFmpeg to include the bulk-edit integration test. It generates temporary MP3s and skips automatically if FFmpeg is unavailable.
+
+## Audio formats
+
+Open or sync a folder to see MP3, FLAC, WAV, ALAC (M4A), AAC, APE, Ogg, Opus, AIFF, WMA, MP2, AC3, DTS and DSD (DSF or DFF) tracks. Disc images and CUE sheets are outside the track browser. Search, playlists and album organization work across formats.
+
+The player streams the original first. For unsupported codecs, install FFmpeg with FFprobe and libmp3lame. FFprobe can read additional metadata and FFmpeg can stream a temporary 320 kbps MP3 preview to the browser. Playback depends on your installed decoders. This fallback is lossy and creates no file on the drive.
+
+Edit tags on MP3 and native FLAC tracks, including mixed selections. For FLAC, Audiator updates Vorbis comments within the existing metadata area. An edit that cannot fit leaves the file unchanged. Other formats have read-only tags. Supported tracks start unchecked in the optional MP3 conversion dialog.
+
+## Folder browsing
+
+Selecting a drive reads its top-level folders and supported audio files. Click a folder to load its direct tracks and subfolders. Search, filters, and bulk selection apply only to loaded tracks. Collapsing a folder keeps its tracks in memory.
+
+Audiator creates `audiator.sqlite` in the project root on first selection. It remembers discovered folder paths and expansion states by selected absolute path. On startup, Audiator automatically opens the only saved path if available. With multiple paths or a disconnected drive, choose a folder manually. Click a restored folder to load its tracks. After moving files in Finder, hover over the common parent of the old and new folders and click **↻ Sync**. This checks that folder and all its subfolders, updates playback paths and refreshes SQLite. Use ↻ beside **Loaded tracks** to scan the whole library. Sync does not modify MP3s.
+
+See [Functional requirements](REQUIREMENTS.md) for implemented behavior, requested changes and open proposals.
+
+## Refresh and library data
+
+Refresh the same tab while the server is running to keep your drive, selected tracks, filters, sort order and unsaved edits. Drafts use browser session storage. Choosing a drive again starts a new session and clears the draft.
+
+The project’s `audiator.sqlite` stores a catalog of tracks discovered under each selected root path. Artist, album and genre suggestions come from the catalog. ID3v1 selections use a fixed genre list. Each folder’s catalog entries refresh when it is first loaded in a session. Unvisited folders can have missing or outdated entries.
+
+## Reviewing metadata
+
+Choose a folder in the tree and use the artist and album filters above the table to narrow the preview. Only physical directories appear in the tree. Arrows appear once subfolders are discovered. Selecting tracks narrows the preview to those files. Missing values are ignored and conflicting values stay blank. Only highlighted edits are submitted for review. Drafts stay with their tree branch when you navigate away and back.
+### Set titles from filenames
+
+Check the tracks you want to update, or use the table header checkbox for all visible tracks. Click **Titles from filenames**, review the changes and choose **Save titles**. For example, `Back in the U.K.mp3` becomes `Back in the U.K.`. This replaces any selected title, including a meaningful one. Filenames and other tags stay unchanged.
+
+## Track shortcuts
+
+Choose the wrench (**Try fix**) to check one MP3 or retry a failed load. For a verified empty Helium2 play counter, **Repair tag** removes the malformed header in place without a backup. Cancel leaves the file untouched. This cannot recover missing audio or repair arbitrary tag damage.
+
+Hover over a row or focus it with the keyboard to reveal two buttons on the right. **Use filename as title** selects that track and fills the title editor without the MP3 extension. Review the changes before saving. **Delete track** opens a permanent deletion confirmation for that row, regardless of which tracks are checked.
+
+For untagged MP3s, the first save appends a verified 128-byte ID3v1 footer. Subsequent edits reuse that footer. Title, artist and album each allow 30 bytes, and the genre must come from the standard list.
+
+## In-place saves
+
+Audiator edits existing standard ID3v2.3 or ID3v2.4 tags up to 32 MiB. It uses available padding, verifies written bytes and batches successful catalog changes after the file updates. It skips edits that would require moving audio. No temporary MP3 or backup is created. Keep the drive connected until saving finishes. An interruption during a direct write can damage a tag.
+
+For MP3s with only an existing ID3v1 footer, Audiator edits the final 128 bytes directly. Title, artist and album each allow 30 bytes. Genre must match a standard ID3v1 or Winamp name. Audiator infers Windows-1251 from Cyrillic paths or likely misdecoded text. Check the preview because ID3v1 has no encoding marker and players may interpret the bytes differently.
+
+## Playback
+
+Open a folder and press **Play** at the top of the library to start with the first visible track, or check one track to start there. **Previous** and **Next** wrap around. **Shuffle** starts a random order or keeps the current song playing while shuffling the rest. Playback advances automatically and stops at the end of the queue. The player shows elapsed time, duration and progress. **Stop** resets to the beginning. Changing the selection stops playback. Audio streams directly from the selected library, including read-only drives.
+
+## Playlists
+
+Hover over a track in **Music library**, then hover over the list-plus icon and click a playlist name. You can also type a new name and choose **Create & add**. To add several tracks together, check their boxes and click **+ Playlist**. Audiator skips duplicates.
+
+Open **Playlists** to play a list, change track order with the arrows, rename the list or remove entries. Removing tracks or deleting a playlist leaves the audio files untouched. Audiator stores playlists locally in SQLite, separately for each selected library path.
+
+**Import M3U** reads UTF-8 M3U or M3U8 files with paths relative to the selected library root. Sync the library first to load all tracks. Review skipped entries before importing.
+
+**Download M3U** saves a UTF-8 playlist. Put the downloaded file at the root of the selected music folder so its relative paths resolve. Shanling M0 Pura import compatibility has not been verified.
+
+## Organize by album
+
+Open a writable folder and hover over its name in the tree. Click **⊞ Organize by album** to preview all supported tracks directly in that folder, regardless of search filters or checkbox selection. Save any album edits first. Uncheck albums you want to leave alone and confirm the move.
+
+Audiator creates or reuses album subfolders, combining capitalization variants and replacing filesystem-reserved characters with hyphens. Tracks without an album tag, conflicting filenames and tracks already in subfolders stay in place. Moving files changes their paths, so external playlists may need updating. Sync the folder first if you changed files in Finder.
+
+## Find and convert non-MP3 files
+
+For **320 kbps MP3** copies, check one or more non-MP3 tracks and click **To MP3**. Alternatively, hover over a folder and click **MP3** to include its subfolders. Review the checked files, deselect any to skip and click **Convert**. Existing MP3s stay untouched. The default keeps the source files beside the new copies. A higher output bitrate cannot restore detail lost in an earlier encoding.
+
+Open a folder or choose **Find non-MP3** above the folder tree to check filenames across the library. Amber counts indicate potential audio sources, purple counts indicate other files, and a diamond points to matches in collapsed subfolders. Click a count to review that folder’s non-MP3 files. Hidden files and symbolic links are excluded.
+
+Install FFmpeg with FFprobe and libmp3lame for conversion. Select any or all eligible tracks in the dialog. Audiator creates 320 kbps stereo MP3s beside the source files. Existing destinations, unsupported formats, images, playlists and archives are skipped. Keep the drive connected and the tab open. Choose **Done** to sync the folder.
+
+Originals are kept by default. **Replace originals after verification** requires separate confirmation and permanently removes each successfully converted source. Verification checks MP3 codec, duration and full decoding. It cannot guarantee equivalent audio quality, artwork or metadata. Keep originals if these matter. File counts are refreshed when you browse or sync, and **Find non-MP3** can be run again after restarting the server.
+
+## Deleting a track
+
+Check exactly one track, click **Delete track** beside search, and verify the full file path before confirming. This permanently deletes the checked audio file from the drive and removes its catalog entry. Playback can be on a different track. There is no Trash or undo.
+
+## Development
+
+Run `make start` after changes. It bundles the React interface with esbuild and starts the TypeScript server. Run `npm run build` to build the browser files alone, `npm run check` for strict type checking, or `make test` for type checks and tests.
+
+- `src/server/` contains HTTP routing, library scanning, SQLite persistence, file saving and ID3 editing.
+- `src/ui/` contains React components, browser session state, metadata review and API calls.
+- `src/model.ts` defines the shared data types. Generated browser assets go in `build/`.
+
+See the [architecture map](ARCHITECTURE.md), [functional requirements](REQUIREMENTS.md) and [project decisions](DECISIONS.md).
+
+## Optional macOS build
+
+With Xcode Command Line Tools installed, run `make app` to build `dist/Audiator.app` locally. The bundle includes your local Node runtime and uses an ad hoc signature. For development, use `make start`.
+
+## License
+
+Audiator is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).

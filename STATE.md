@@ -1,0 +1,29 @@
+# Audiator development status
+
+Snapshot for 2026-12-28. See [requirements](REQUIREMENTS.md) for detailed behavior, [architecture](ARCHITECTURE.md) for code locations and [decisions](DECISIONS.md) for design constraints.
+
+## Working features
+
+- **Try fix** retries individual unreadable tracks and offers confirmed repair of the empty Helium2 counter. Other corruption remains unsupported.
+
+- Browse local folders and USB volumes, restore library state, sync branches, search and filter loaded tracks.
+- Review and save MP3 and FLAC tags individually or in batches. **Titles from filenames** previews a distinct title for each selected MP3.
+- Play mixed-format tracks, manage per-library playlists and import or download relative-path M3U files. Optional FFmpeg previews handle additional codecs.
+- Organize tracks by album, delete confirmed tracks, inspect non-MP3 files and convert selected tracks or folder trees to 320 kbps MP3.
+- Switch themes and use the macOS USB troubleshooting guide.
+
+## Next requested work
+
+Load the top level first, then index remaining folders gradually. Keep browsing responsive and include newly discovered tracks in search and filters. Currently, opening folders or explicitly syncing the root loads tracks beyond the top level.
+
+## Open and deferred work
+
+- Decide whether to refresh automatically on reconnect and whether indexing needs folder prioritization, progress, pause or cancellation.
+- Verify exported paths and encoding against a Shanling M0 Pura playlist and test import on the player. Automatic device sync remains unimplemented.
+- Defer standalone distribution. The optional local macOS build remains available through `make app`.
+
+## Verification
+
+Run `make test` for type checks and automated tests, then `make start` for interactive checks. Use disposable audio files for write tests. All 50 tests passed, including FFprobe verification of 320 kbps MP3 output. Both affected KINO albums loaded successfully in a read-only check. A read-only check recovered the tags on Sweet Leaf. Browser interaction and device import still need manual verification.
+
+Update this snapshot when priorities, verification results or outstanding limitations change.

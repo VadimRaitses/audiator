@@ -1,0 +1,342 @@
+import { convertible, editableTags } from '../formats'
+import { filenameTitle } from '../filename-title'
+import { TitleDialog } from './TitleDialog'
+import { Playlists, PlaylistPicker, type Picker } from './Playlists'
+import { ConversionDialog } from './ConversionDialog'
+import { AlbumDialog } from './AlbumDialog'
+import { DeleteDialog } from './DeleteDialog'
+import { Player } from './Player'
+import { ThemePicker } from './ThemePicker'
+import { ErrorDialog } from './ErrorDialog'
+import { UsbGuide } from './UsbGuide'
+import { useEffect, useMemo, useState } from 'react'
+import type { LibraryView, Patch, Track, AlbumPlan, AlbumMove, OtherFile, PlaylistAction } from '../model'
+import { api } from './api'
+import { buildTree } from './browse'
+import { defaults, navigate, remember, restore, visibleTracks, type Selection } from './session'
+import { Filters } from './Filters'
+import { FolderTree } from './FolderTree'
+import { TagEditor } from './TagEditor'
+import { TrackTable } from './TrackTable'
+
+const empty:LibraryView = {
+  playlists:[],otherFolders:[], updatedFolders:[], readOnly:false, root:'', session:'', rows:[], folders:[], loaded:[],
+  suggestions:{artist:[],album:[],genre:[]}
+}
+
+export function App() {
+  const [tab,setTab] = useState('library')
+  const usb = tab==='usb'
+  const [picker,setPicker] = useState<Picker|null>(null)
+  const [playlistId,setPlaylistId] = useState<string>()
+  const [playlistRows,setPlaylistRows] = useState<Track[]>([])
+  const [library,setLibrary] = useState(empty)
+  const [selection,setSelection] = useState(defaults)
+  const [busy,setBusy] = useState(true)
+  const [other,setOther] = useState<{relative:string,files:OtherFile[],scope:'inventory'|'folder'|'selected'} | null>(null)
+  const [plan,setPlan] = useState<AlbumPlan | null>(null)
+  const [deleting,setDeleting] = useState<Track | null>(null)
+  const [problem,setProblem] = useState('')
+  const [status,setStatus] = useState('')
+  const {session,root,rows,folders,loaded,suggestions} = library
+  const tree = useMemo(()=>buildTree(rows,folders),[rows,folders])
+  const visible = visibleTracks(tree,selection)
+  const available = new Set(visible.map(row=>row.id))
+  const ids = selection.ids.filter(id=>available.has(id))
+
+  const checked = new Set(ids)
+  const selected = visible.filter(row => row.id && checked.has(row.id))
+
+  const unsupportedTags = selected.some(row=>!editableTags(row.name))
+
+  function change(patch:Partial<Selection>) {
+    const next = navigate(selection,patch)
+    const valid = new Set(visibleTracks(tree,next).map(row=>row.id))
+    next.ids = next.ids.filter(id=>valid.has(id))
+    setSelection(next)
+  }
+
+  async function run(label:string, task:()=>Promise<void>) {
+    setBusy(true)
+    setStatus(label)
+    try {
+      await task()
+    } catch (error) {
+      setStatus('')
+      const message = error instanceof Error ? error.message : String(error)
+      if (message !== 'Folder selection cancelled') setProblem(message || 'Operation failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function open(restorePage:boolean) {
+    return run(restorePage?'Restoring library…':'Choosing folder…', async()=>{
+      const data = await (restorePage ? api.restore() : api.choose())
+      setStatus('')
+      if (!data?.session) return
+      setLibrary(data)
+      setPlaylistId(undefined)
+      setTab('library')
+      setSelection(restorePage ? restore(data.session,sessionStorage) : defaults)
+    })
+  }
+
+  useEffect(()=>{void open(true)},[])
+  useEffect(()=>{
+    if (!session) return
+    try { remember(session,selection,sessionStorage) }
+    catch { setProblem('Browser storage unavailable. Drafts cannot survive refresh.') }
+  },[session,selection])
+
+  function playlist(action:PlaylistAction) {
+    setPicker(null)
+    return run('Updating playlists…',async()=>{
+      const result = await api.playlist(session,action)
+      setLibrary(previous=>({...previous,playlists:result.lists}))
+      setStatus('')
+      if (action.kind==='add' || action.kind==='create') {
+        const list = result.lists.find(item=>item.id===result.id)
+        setStatus('Saved to '+list?.name)
+        setPlaylistId(result.id)
+        if (tab==='lists') {
+          const added = new Set(action.tracks)
+          setPlaylistRows(rows.filter(row=>row.id && added.has(row.id)))
+        }
+      } else if (action.kind==='open') {
+        setPlaylistRows(result.rows || [])
+        setPlaylistId(result.id)
+      } else if (action.kind==='delete') {
+        setPlaylistId(undefined)
+        setPlaylistRows([])
+      }
+    })
+  }
+
+  function openPlaylists() {
+    setTab('lists')
+    const item = library.playlists.find(p=>p.id===playlistId) ?? library.playlists[0]
+    if (item) void playlist({kind:'open',id:item.id})
+  }
+
+  function toggle(relative:string, expand:boolean, keys?:string[]) {
+    return run('Updating folder…',async()=>{
+      const result = await api.folder(session,relative,expand)
+      setLibrary({...result,rows:rows.concat(result.rows)})
+      const path = relative.split('/').map(name=>JSON.stringify(['folder',name]))
+      if (keys) change({branch:keys})
+      else if (!expand && path.every((key,i)=>selection.branch[i]===key)) change({branch:path})
+      setStatus('')
+    })
+  }
+
+  const [repair,setRepair] = useState<Track | null>(null)
+
+  function tryFix(row:Track,apply=false) {
+    setRepair(null)
+    return run(apply?'Repairing tag…':'Checking track…',async()=>{
+      const result = await api.repair(session,row.name,apply ? row.id : undefined)
+      setLibrary(result.library)
+      setStatus('')
+      if (result.outcome==='counter') setRepair(row)
+      else if (result.outcome==='none') setRepair({...row,error:'No supported tag defect found. The file was left unchanged.'})
+      else setStatus(result.outcome==='fixed'?'Repaired play counter header.':'Track reloaded. No file changes.')
+    })
+  }
+
+  function sync(relative:string) {
+    return run('Syncing '+(relative || 'library')+'…',async()=>{
+      const result = await api.sync(session,relative)
+      const tree = buildTree(result.rows,result.folders)
+      let node = tree
+      const branch:string[] = []
+      for (const key of selection.branch) {
+        const child = node.children.get(key)
+        if (!child) break
+        branch.push(key)
+        node = child
+      }
+      const valid = new Set(result.rows.map(row=>row.id))
+      const titles = Object.fromEntries(Object.entries(selection.titles).filter(([id])=>valid.has(id)))
+      setSelection(navigate(selection,{branch,titles,ids:ids.filter(id=>valid.has(id))}))
+      setLibrary(result)
+      setStatus('Synced '+(relative || 'library'))
+    })
+  }
+
+  function findOther() {
+    return run('Checking folders for non-MP3 files…',async()=>{
+      const result = await api.findOther(session)
+      setLibrary(result.library)
+      setStatus(result.library.otherFolders.length+' folders with non-MP3 files · '+result.skipped+' folders skipped')
+    })
+  }
+
+  const candidates = selected.filter(row=>convertible(row.name))
+  function convertSelected() {
+    const parts = candidates[0].name.split('/').slice(0,-1)
+    while (parts.length && !candidates.every(row=>row.name.startsWith(parts.join('/')+'/'))) parts.pop()
+    return showOther(parts.join('/'),'selected')
+  }
+
+  function showOther(relative:string,scope:'inventory'|'folder'|'selected'='inventory') {
+    return run('Checking files…',async()=>{
+      const files = await api.other(session,relative,scope,scope==='selected' ? candidates.map(row=>row.id!) : [])
+      setOther({relative,scope,files})
+      setStatus('')
+    })
+  }
+
+  function previewAlbums(relative:string) {
+    return run('Checking album folders…',async()=>{
+      setPlan(await api.albums(session,relative))
+      setStatus('')
+    })
+  }
+
+  function moveAlbums(moves:AlbumMove[]) {
+    if (!plan) return
+    setPlan(null)
+    return run('Moving tracks… Keep your drive connected.',async()=>{
+      const result = await api.moveAlbums(session,plan.relative,moves)
+      setLibrary(result.library)
+      const valid = new Set(result.library.rows.map(row=>row.id))
+      change({ids:ids.filter(id=>valid.has(id))})
+      setStatus(result.moved+' tracks moved.')
+      if (result.errors.length) setProblem([result.moved+' moved.',...result.errors].join('\n'))
+    })
+  }
+
+  const [reviewTitles,setReviewTitles] = useState(false)
+
+  function save(patch:Patch,fromNames=false) {
+    const changes = Object.entries(patch).map(([key,value])=>key+' → '+value)
+    if (!fromNames && !confirm(['Update '+ids.length+' track(s) in '+root+'?',...changes,
+      'This updates the files directly. No backup will be created.'].join('\n'))) return
+    return run('Saving changes… Keep your drive connected.',async()=>{
+      const result = await api.save(session,ids,patch,fromNames)
+      const byId = new Map(result.results.map(item=>[item.id,item]))
+      const errors:string[] = []
+      const updated = rows.map(row=>{
+        const item = row.id && byId.get(row.id)
+        if (!item) return row
+        if (item.error) {
+          if (!result.batchReadOnly || item.error !== result.warning) errors.push(row.name+' — '+item.error)
+          return row
+        }
+        return {...row,...(fromNames ? {title:filenameTitle(row.name)} : patch),genres:item.genres}
+      })
+      setLibrary({...library,readOnly:!!result.batchReadOnly,rows:updated,updatedFolders:result.updatedFolders,suggestions:result.suggestions})
+      const failed = ids.filter(id=>byId.get(id)?.error)
+      const titles = {...selection.titles}
+      if (patch.title || fromNames) {
+        for (const item of result.results) if (!item.error) delete titles[item.id]
+      }
+      change({ids:failed,titles,draft:fromNames || failed.length ? selection.draft : {}})
+      const unchanged = result.results.filter(item=>item.unchanged).length
+      const count = ids.length-failed.length-unchanged
+      const summary = [count+' saved.',unchanged && unchanged+' unchanged.',
+        failed.length && failed.length+' failed.'].filter(Boolean).join(' ')
+      if (errors.length || result.warning) {
+        setStatus('')
+        setProblem([summary,result.warning,...errors].filter(Boolean).join('\n'))
+      } else {
+        setStatus(summary)
+      }
+    })
+  }
+
+  function removeTrack() {
+    const id = deleting?.id
+    setDeleting(null)
+    if (!id || library.readOnly) return
+    return run('Deleting track…',async()=>{
+      const result = await api.deleteTrack(session,id)
+      setLibrary({...library,playlists:library.playlists.map(list=>({...list,paths:list.paths.filter(name=>name!==deleting?.name)})),rows:rows.filter(row=>row.id!==id),suggestions:result.suggestions ?? suggestions})
+      const titles = {...selection.titles}
+      delete titles[id]
+      change({ids:ids.filter(key=>key!==id),titles})
+      setStatus('Track deleted.')
+      if (result.warning) setProblem(result.warning)
+    })
+  }
+
+  return <main>
+    <fieldset disabled={busy}>
+      <div className="shell">
+        <header>
+          <b className="logo"><i>♫</i>Audiator</b>
+          <div className="views" role="group" aria-label="Audiator views">
+            <button aria-pressed={tab==='library'} onClick={()=>setTab('library')}>Music library</button>
+            <button aria-pressed={tab==='lists'} disabled={!session} onClick={openPlaylists}>Playlists</button>
+            <button aria-pressed={usb} onClick={()=>setTab('usb')}>USB management</button>
+          </div>
+          <span className="volume-path" title={root || 'Choose a folder or mounted USB drive'}>
+            {root || 'No folder selected'}
+          </span>
+          <ThemePicker/>
+          {!usb && <button onClick={()=>open(false)}>Choose folder or USB drive</button>}
+        </header>
+        {usb && <UsbGuide/>}
+        {tab==='lists' && <Playlists loaded={rows} lists={library.playlists} activeId={playlistId} tracks={playlistRows}
+          send={playlist} report={setProblem}/>}
+        <div className="workspace" hidden={tab!=='library'}>
+          {tab==='library' && <Player key={JSON.stringify([session,selection.branch,ids.length===1 ? ids[0] : null])}
+            rows={visible} startId={ids.length===1 ? ids[0] : undefined} report={setProblem}/>}
+          {library.readOnly && <small role="alert"><strong>Read-only drive.</strong> Saving disabled. See USB management for help.</small>}
+          <div className="track-tools">
+            <Filters rows={rows} count={visible.length} value={selection} change={change}/>
+            <div className="selection-tools">
+            {candidates.length>0 && <button disabled={library.readOnly} title="Convert selected non-MP3 tracks to 320 kbps MP3"
+              onClick={convertSelected}>To MP3 ({candidates.length})</button>}
+            <button disabled={!selected.length || library.readOnly || unsupportedTags} onClick={()=>setReviewTitles(true)}>Titles from filenames</button>
+            <button disabled={!selected.length} onClick={e=>setPicker({tracks:selected,anchor:e.currentTarget})}>+ Playlist</button>
+            <button className="delete-track" disabled={ids.length!==1 || library.readOnly}
+              title="Select one track to delete it from the drive" onClick={()=>setDeleting(selected[0])}>Delete track</button>
+            </div>
+          </div>
+          <div className="library">
+            <FolderTree convert={library.readOnly ? undefined : relative=>showOther(relative,'folder')} otherFolders={library.otherFolders} showOther={showOther} findOther={findOther} updatedFolders={library.updatedFolders} root={tree} loaded={loaded} branch={selection.branch}
+              select={branch=>change({branch})} toggle={toggle} sync={sync} organize={library.readOnly ? undefined : previewAlbums}/>
+            <TrackTable tryFix={row=>tryFix(row)} rows={visible} ids={ids} select={ids=>change({ids})}
+              addToPlaylist={(tracks,anchor)=>setPicker({tracks,anchor})}
+              readOnly={library.readOnly} remove={setDeleting}
+              useTitle={(id,title)=>change({ids:[id],titles:{...selection.titles,[id]:title}})}/>
+          </div>
+          <TagEditor readOnly={library.readOnly || unsupportedTags} rows={selected.length ? selected : visible} count={ids.length} draft={selection.draft} suggestions={suggestions}
+            titleDraft={ids.length===1 ? selection.titles[ids[0]] : undefined}
+            editTitle={title=>change({titles:{...selection.titles,[ids[0]]:title}})}
+            change={draft=>change({draft})} save={save}/>
+          <small className="editor-note" role="status">{status || (unsupportedTags ? 'Tag editing is available for MP3 and FLAC only. Select those formats to edit.' :
+            (selected.length ? selected : visible).some(row=>row.legacy)
+            ? 'ID3v1 · 30 bytes per text field · Standard genres · Windows-1251 for Cyrillic'
+            : 'Only edited fields are saved. Blank fields stay unchanged. No backups are created.')}</small>
+        </div>
+      </div>
+    </fieldset>
+    {repair && <dialog className="error-dialog title-review" ref={el=>{if (el && !el.open) el.showModal()}}
+      onCancel={()=>setRepair(null)} aria-labelledby="repair-heading">
+      <h2 id="repair-heading">Try fix</h2>
+      <strong style={{overflowWrap:'anywhere'}}>{repair.name}</strong>
+      <div>{repair.error || 'An empty Helium2 play counter blocks some tag readers. Remove its invalid header and keep the other tags and audio in place?'}</div>
+      {!repair.error && <small>{library.readOnly ? 'Read-only drive. Reconnect with write access to repair.' :
+        'This writes directly to the MP3 without a backup. Keep the drive connected.'}</small>}
+      <div className="delete-actions">
+        <button autoFocus onClick={()=>setRepair(null)}>{repair.error || library.readOnly ? 'OK' : 'Cancel'}</button>
+        {!repair.error && !library.readOnly && <button onClick={()=>tryFix(repair,true)}>Repair tag</button>}
+      </div>
+    </dialog>}
+    {reviewTitles && <TitleDialog rows={selected} cancel={()=>setReviewTitles(false)}
+      apply={()=>{setReviewTitles(false); save({},true)}}/>}
+    {picker && <PlaylistPicker picker={picker} lists={library.playlists} close={()=>setPicker(null)} send={playlist}/>}
+    {other && <ConversionDialog scope={other.scope} session={session} folder={[root,other.relative].filter(Boolean).join('/')}
+      files={other.files} readOnly={library.readOnly} close={refresh=>{
+        setOther(null)
+        if (refresh) sync(other.relative)
+      }}/>}
+    {plan && <AlbumDialog plan={plan} root={root} cancel={()=>setPlan(null)} confirm={moveAlbums}/>}
+    {deleting && <DeleteDialog path={root.replace(/\/$/,'')+'/'+deleting.name}
+      cancel={()=>setDeleting(null)} confirm={removeTrack}/>}
+    {problem && <ErrorDialog message={problem} dismiss={()=>setProblem('')}/>}
+  </main>
+}
