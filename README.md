@@ -58,12 +58,20 @@ Review the paths, formats and quality before deciding what to keep. Lossless and
 
 ## Duplicate Manager
 
-Complete a **Library health** scan, then open **Duplicates** in the header or click a group number in the health report. Use **Compare another drive or folder** during the scan to include a second collection. **Refresh** reloads the latest completed report.
+Find copies of the same recording in different folders or across two drives. Run a **Library health** scan, then open **Duplicates** in the header or click a group number in the report. To include a second collection, select **Compare another drive or folder** before scanning.
 
-1. Expand an artist to see track groups. Artist counts show groups and track counts show copies. Search by artist, album, title or path. Compare the drive and folder, tags, artwork presence, size and audio properties. Scroll sideways for larger groups.
-2. Click **Listen** on different copies to compare the same playback position when the format supports seeking. A higher bitrate or lossless container cannot prove a better source.
-3. Choose **Keep all as intentional** to hide a group from review. The **Intentional** filter lets you reverse this. Changes to the indexed copies may bring a group back for review. Library health still counts raw matches.
-4. To remove a copy, explicitly select **Keep** on another available version, then **Review removal**. Check the paths, metadata differences, estimated space and affected Audiator playlists. Confirm one permanent deletion at a time. There is no backup, undo or metadata transfer. Exported M3U files are not edited.
+![Duplicate Manager in dark mode showing three copies of Let It Be by the Beatles, with file paths, bitrates and missing tags side by side](Screenshot%202026-12-29%20at%2019.40.02.png)
+
+### Comparing three copies of a song
+
+In the screenshot, **Beatles → Let It Be** opens three MP3s. Copy 1 is encoded at 192 kbps and includes the album name, track number and folder artwork. The other two are 128 kbps. Copy 3 has no artist tag, but acoustic matching still linked it to the group.
+
+1. **Find a recording.** Expand an artist or search by title, artist, album or path. The number beside an artist counts groups. The number beside a track counts copies.
+2. **Listen before choosing.** Click **Listen** on each copy to compare the same passage when seeking is supported. Bitrate alone cannot establish which recording sounds best.
+3. **Keep intentional copies.** If you want a copy on each drive, choose **Keep all as intentional**. Use the **Intentional** filter to return the group to review.
+4. **Review removal.** Select **Keep** on the version you want, then **Review removal** on another. Check both paths, potential metadata loss, estimated space savings and affected Audiator playlists.
+
+**Deletion is permanent.** Audiator asks for confirmation one file at a time. It does not create a backup, transfer tags or update exported M3U files.
 
 ## Album artwork and search
 
