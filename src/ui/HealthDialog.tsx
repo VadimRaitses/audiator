@@ -40,8 +40,8 @@ export function Results({report}:{report:HealthReport}) {
   const choose = (id:typeof filter)=>{setFilter(id);setLimit(100)}
   return <>
     {report.volumes.map(v=><div className="health-volume" key={v.root}>
-      <strong>{v.root}</strong><progress value={v.total-v.free} max={v.total || 1}/>
-      <span>{size(v.total-v.free)} / {size(v.total)}</span>
+      <strong>{v.root}</strong>{v.total>0 && <><progress value={v.total-v.free} max={v.total || 1}/>
+      <span>{size(v.total-v.free)} / {size(v.total)}</span></>}
     </div>)}
     <div className="health-summary">
       <button aria-pressed={filter==='all'} onClick={()=>choose('all')}>{report.rows.length.toLocaleString()} tracks</button>
@@ -73,7 +73,8 @@ export function HealthDialog({session,root,report,setReport,close}:{
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [deep,setDeep] = useState(report?.acoustic ?? true)
-  const [updating,setUpdating] = useState(false)
+  const [background,setBackground] = useState<Pick<HealthProgress,'phase'|'done'|'total'>>()
+  const updating=!!background
   const [notice,setNotice] = useState('')
   const [loading,setLoading] = useState(true)
   const [compare,setCompare] = useState(false)
@@ -96,11 +97,14 @@ export function HealthDialog({session,root,report,setReport,close}:{
           known=result.report.updatedAt
           setReport(result.report)
         }
-        setUpdating(!!result.updating)
+        setBackground(result.updating ? {phase:result.phase,done:result.done,total:result.total} : undefined)
         setNotice(result.notice || '')
         if (session) timer=setTimeout(refresh,result.updating ? 900 : 5000)
       } catch (e) {
-        if (!disposed) setNotice(e instanceof Error ? e.message : 'Could not load saved health.')
+        if (!disposed) {
+          setNotice(e instanceof Error ? e.message : 'Could not load saved health.')
+          if (session) timer=setTimeout(refresh,3000)
+        }
       } finally { if (!disposed) setLoading(false) }
     }
     void refresh()
@@ -130,7 +134,11 @@ export function HealthDialog({session,root,report,setReport,close}:{
       <button onClick={()=>{if (status) cancel.current=true; else close()}}>{status?'Cancel scan':'Close'}</button>
     </div>
     {report?.scannedAt && <small>Last full scan {new Date(report.scannedAt).toLocaleString()} · Updated {new Date(report.updatedAt!).toLocaleString()}
-      {updating && ' · Updating index…'}</small>}
+      </small>}
+    {report && !report.scannedAt && <small>Recovered cache · awaiting verification</small>}
+    {!status && background && <div role="status">{background.phase==='Saved report' ? 'Checking index' : background.phase}
+      {background.phase==='Finding tracks' ? ' · '+background.total+' found' : ' · '+background.done+' / '+background.total}
+      <progress max={background.total || 1} value={background.phase==='Finding tracks' || !background.total ? undefined : background.done}/></div>}
     {notice && <small role="status">{notice}</small>}
     {!session && !loading && <small>{report ? 'Saved snapshot. Choose a drive to refresh the index.' : 'Choose a music folder or USB drive to start.'}</small>}
     {session && <div className="health-options">
@@ -139,10 +147,10 @@ export function HealthDialog({session,root,report,setReport,close}:{
       <button disabled={!!status || loading || updating} onClick={scan}>{report?'Full rescan':'Scan library'}</button>
     </div>}
     {error && <div role="alert">{error}</div>}
-    {status ? <div role="status">{status.phase} · {status.done} / {status.total}
-      <progress value={status.done} max={status.total || 1}/></div> :
+    {status ? <div role="status">{status.phase} · {status.phase==='Finding tracks' ? status.total+' found' : status.done+' / '+status.total}
+      <progress value={status.phase==='Finding tracks' ? undefined : status.done} max={status.total || 1}/></div> :
       report ? <Results key={report.volumes.map(v=>v.root).join()} report={report}/> :
-      loading ? <small>Loading saved report…</small> : session && <div><strong>{root}</strong><p>Check all folders, including unopened albums, for missing tags, artwork and duplicate files.</p>
+      loading ? <small>Loading saved report…</small> : !updating && session && <div><strong>{root}</strong><p>Check all folders, including unopened albums, for missing tags, artwork and duplicate files.</p>
         <p>Compare file contents and artist, title and duration. Acoustic matching uses FFmpeg to compare audio samples locally and can take longer on USB drives.</p>
         <small>Keep drives connected. Completing the first scan enables automatic health updates. Scanning never changes your music.</small></div>}
   </dialog>

@@ -145,7 +145,16 @@ export function Player({session,rows,startId,report}:Props) {
     </div>
     <div className="timeline">
       <span>{clock(elapsed)}</span>
-      <progress aria-label="Playback progress" value={elapsed} max={total || 1}/>
+      <input type="range" aria-label="Playback progress" title="Drag or click to seek"
+        min={0} max={total || 1} step={0.1} value={elapsed}
+        aria-valuetext={total ? clock(elapsed)+' of '+clock(total) : clock(elapsed)}
+        disabled={!playing || !duration}
+        onChange={event=>{
+          const media = audio.current
+          if (!media) return
+          media.currentTime = event.currentTarget.valueAsNumber
+          setElapsed(media.currentTime)
+        }}/>
       <span>{total ? clock(total) : '–:––'}</span>
     </div>
   </div>

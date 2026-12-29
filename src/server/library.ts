@@ -25,29 +25,36 @@ export function snapshot(){
 export let library: Library | undefined
 export const databasePath = path.resolve(process.env.AUDIATOR_DATA_DIR || '.', 'audiator.sqlite')
 
-export async function restoreLibrary(database = databasePath) {
-  if (library) return snapshot()
-  if (!existsSync(database)) return null
-
+export function knownLibraries(database:string):string[] {
+  if (!existsSync(database)) return []
   const db = new DatabaseSync(database,{readOnly:true})
-  let root:string
   try {
-    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='trees'").get()) return null
-    const roots = db.prepare('SELECT root FROM trees LIMIT 2').all()
-    if (roots.length !== 1 || typeof roots[0].root !== 'string') return null
-    root = roots[0].root
+    const has = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?")
+    if (!has.get('trees')) return []
+    // Older databases only record when a folder tree was last saved.
+    const query = has.get('library_history')
+      ? 'SELECT t.root FROM trees t LEFT JOIN library_history h ON h.root=t.root ORDER BY h.rowid DESC,t.rowid DESC'
+      : 'SELECT root FROM trees ORDER BY rowid DESC'
+    return db.prepare(query).all().map(row=>String(row.root)).filter(root=>path.isAbsolute(root))
   } finally {
     db.close()
   }
+}
 
-  try {
-    if (!await directPath(root)) return null
-    return await scan(root,database)
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code && ['ENOENT','ENOTDIR','EACCES','EPERM','ENODEV'].includes(code)) return null
-    throw error
+export async function restoreLibrary(database = databasePath, requested?:string) {
+  if (library) return snapshot()
+  const roots = knownLibraries(database)
+  if (requested!==undefined && !roots.includes(requested)) throw Error('Unknown library. Choose the folder again.')
+  for (const root of requested===undefined ? roots : [requested]) {
+    try {
+      if (await directPath(root)) return await scan(root,database)
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (!code || !['ENOENT','ENOTDIR','EACCES','EPERM','ENODEV','EIO','ESTALE','ENXIO'].includes(code)) throw error
+    }
   }
+  if (requested!==undefined) throw Error('Library unavailable. Connect the drive and try again.')
+  return roots.length ? {knownRoots:roots} : null
 }
 
 export async function scan(root:string, database = databasePath) {
@@ -59,10 +66,12 @@ export async function scan(root:string, database = databasePath) {
     const folders = loadFolders(db,root)
     const current: Library = {root,db,folders,readOnly:await isReadOnly(root),session:randomUUID(),loaded:new Set(),rows:[],other:new Map()}
     const result = await folder('',true,current)
+    db.exec('CREATE TABLE IF NOT EXISTS library_history(root TEXT PRIMARY KEY)')
+    db.prepare('INSERT OR REPLACE INTO library_history(root) VALUES (?)').run(root)
     library?.db.close()
     playlistAudio.clear()
     library = current
-    watchHealth(current)
+    await watchHealth(current)
     return result
   } catch(error) { db.close(); throw error }
 }
@@ -110,7 +119,8 @@ async function readDirectory(root:string, relative:string, next:typeof tracks, e
         !Object.entries(native).some(([type,tags])=>type!=='ID3v1' &&
           tags.some(tag=>['TIT2','TT2','TITLE'].includes(tag.id.toUpperCase())))
       next.set(id, { file, name, before, legacy, untagged, footerTitle })
-      rows.push({ id,name,legacy,title:c.title || path.basename(name),artist:c.artist,album:c.album,genres:c.genres,genre:c.genres?.join(', ') })
+      const repairHint=legacy ? undefined : await repairCandidate(file,true).catch(()=>undefined)
+      rows.push({ id,name,legacy,repairHint,title:c.title || path.basename(name),artist:c.artist,album:c.album,genres:c.genres,genre:c.genres?.join(', ') })
     } catch (e) { rows.push({name,error:message(e)}) }
   }
   const other = entries.filter(e=>e.isFile() && !/\.mp3$/i.test(e.name))
@@ -244,16 +254,19 @@ export async function tryFix(name:string,applyId?:string) {
     queueHealth(current,{files:[path.join(current.root,row.name)]})
     return {library:view(current),outcome:'reloaded'}
   }
-  if (!/\.mp3$/i.test(name)) throw Error('Counter repair applies only to MP3s.')
+  if (!/\.mp3$/i.test(name)) throw Error('Tag repair applies only to MP3s.')
   const track = tracks.get(row.id)
   if (!track || (await stamp(track.file)).key!==track.before.key)
     throw Error('File changed. Sync this folder first.')
+  const repair=await repairCandidate(track.file)
   if (applyId===undefined) {
-    return {library:view(current),outcome:await repairCandidate(track.file) ? 'counter' : 'none'}
+    return {library:view(current),outcome:repair || 'none'}
   }
   if (applyId!==row.id) throw Error('Track changed. Check it again.')
   if (current.readOnly) throw Error('Drive is read-only.')
-  await updateTag(track.file,track.before.key,{}, {...track,footerOnly:false,repairCounter:true})
+  if (!repair) throw Error('No verified repair available.')
+  await updateTag(track.file,track.before.key,{}, {...track,footerOnly:false,repair})
+  delete row.repairHint
   const before = track.before.key
   track.before = await stamp(track.file)
   tagsChanged(current,[{file:track.file,before,after:track.before.key}])

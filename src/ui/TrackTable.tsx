@@ -36,7 +36,9 @@ export function TrackTable({rows,ids,select,readOnly,useTitle,remove,tryFix,show
       <tbody>{rows.map(row=><tr key={row.name}>
         <td><input type="checkbox" aria-label={row.name} disabled={!row.id}
           checked={!!row.id && selected.has(row.id)} onChange={()=>row.id && toggle(row.id)}/></td>
-        <td>{row.title || row.error}<small>{row.name}</small></td>
+        <td>{row.repairHint && <button className="repair-hint" onClick={()=>tryFix(row)}
+          title={row.repairHint==='padding' ? 'Extra ID3 padding · Try fix' : 'Invalid play counter · Try fix'}
+          aria-label={'Review tag repair for '+row.name}>⚠ Fix</button>}{row.title || row.error}<small>{row.name}</small></td>
         {fields.map(k=><td key={k}>{!row[k] ? '—' : k==='genre' ? row.genre :
           <MusicLink artist={row.artist} album={k==='album' ? row.album : undefined}/>}</td>)}
         <td className="actions-cell">

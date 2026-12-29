@@ -60,7 +60,7 @@ export function start() {
       const data = JSON.parse(body || '{}')
       if (req.url === '/health' && data.action==='latest' && (!library || data.session===library.session))
         return res.end(JSON.stringify(latestHealth(data.known)))
-      if (req.url === '/restore') return res.end(JSON.stringify(await restoreLibrary()))
+      if (req.url === '/restore') return res.end(JSON.stringify(await restoreLibrary(undefined,data.root)))
       if (req.url !== '/scan' && (!library || data.session !== library.session))
         throw Error('Library changed. Choose the folder again.')
       const result = req.url === '/scan'

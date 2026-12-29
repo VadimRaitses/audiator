@@ -1,3 +1,5 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -28,4 +30,17 @@ export async function isReadOnly(root:string) {
     // The write operation still handles EROFS if mount information is unavailable.
     return false
   }
+}
+
+// A volume name is mutable. Never reuse analysis just because two folders look alike.
+export async function healthIdentity(root:string) {
+  const stat=await fs.stat(root)
+  if (process.platform==='darwin' && path.dirname(root)==='/Volumes') {
+    try {
+      const {stdout}=await promisify(execFile)('/usr/sbin/diskutil',['info','-plist',root],{timeout:4000})
+      const uuid=stdout.match(/<key>VolumeUUID<\/key>\s*<string>([\da-f-]+)<\/string>/i)?.[1]
+      if (uuid) return 'uuid:'+uuid
+    } catch { /* Fall back to the current mount identity. */ }
+  }
+  return stat.ino ? 'folder:'+stat.dev+','+stat.ino : undefined
 }

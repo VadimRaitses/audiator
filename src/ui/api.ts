@@ -32,9 +32,9 @@ export const api = {
   info:(session:string,name:string)=>post<FileInfo>('info',{session,name}),
   openFolder:(session:string,relative:string)=>post<{opened:boolean}>('open-folder',{session,relative}),
   repair:(session:string,name:string,applyId?:string)=>
-    post<{library:LibraryView,outcome:'counter'|'none'|'fixed'|'reloaded'}>('repair',{session,name,applyId}),
+    post<{library:LibraryView,outcome:'padding'|'counter'|'none'|'fixed'|'reloaded'}>('repair',{session,name,applyId}),
   playlist: (session:string,action:PlaylistAction)=>post<PlaylistResult>('playlist',{session,action}),
-  restore: () => post<LibraryView | null>('restore'),
+  restore: (root?:string) => post<LibraryView | {knownRoots:string[],session?:undefined} | null>('restore',{root}),
   choose: () => post<LibraryView>('scan'),
   folder: (session:string, relative:string, open:boolean) =>
     post<LibraryView>('folder',{session,relative,open}),

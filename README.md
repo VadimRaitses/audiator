@@ -37,6 +37,8 @@ Audiator opens in your browser. Run `make start` for subsequent sessions. Press 
 
 Choose **Library health** beside the selected path, then **Scan library**. This checks unopened folders too. To compare two collections, enable **Compare another drive or folder** and select a separate location. The dashboard shows volume usage and combined counts. Click a check to see the affected tracks, or the track count to see everything. The first completed scan enables automatic health updates for that library.
 
+After restarting, reopen the same library to resume an interrupted health scan. Audiator checks file paths and timestamps again and reuses unchanged analysis. Keep both drives connected when resuming a comparison. With older caches that lack a saved report, Audiator shows a provisional dashboard for the selected library while it verifies files. Start a new comparison to pair older caches. Explicitly cancelled scans stay cancelled.
+
 ### How new music enters the health index
 
 - **Inside Audiator**, saving tags or artwork, converting, deleting, moving and syncing tracks queues an update. A batch of edits is processed together. A verified metadata-only write keeps its acoustic fingerprint and invalidates the old file hash.
@@ -93,7 +95,7 @@ Edit tags on MP3 and native FLAC tracks, including mixed selections. For FLAC, A
 
 Selecting a drive reads its top-level folders and supported audio files. Click a folder to load its direct tracks and subfolders. Search, filters, and bulk selection apply only to loaded tracks. Collapsing a folder keeps its tracks in memory.
 
-Audiator creates `audiator.sqlite` in the project root on first selection. It remembers discovered folder paths and expansion states by selected absolute path. On startup, Audiator automatically opens the only saved path if available. With multiple paths or a disconnected drive, choose a folder manually. Click a restored folder to load its tracks. After moving files in Finder, hover over the common parent of the old and new folders and click **↻ Sync**. This checks that folder and all its subfolders, updates playback paths and refreshes SQLite. Use ↻ beside **Loaded tracks** to scan the whole library. Sync does not modify MP3s.
+Audiator creates `audiator.sqlite` in the project root on first selection. It remembers discovered folder paths and expansion states by selected absolute path. On startup, Audiator opens the most recently used accessible library. If all saved paths are unavailable, the picker lists them in recent order. Reconnect a drive, click a path to retry, or choose another folder. Click a restored folder to load its tracks. After moving files in Finder, hover over the common parent of the old and new folders and click **↻ Sync**. This checks that folder and all its subfolders, updates playback paths and refreshes SQLite. Use ↻ beside **Loaded tracks** to scan the whole library. Sync does not modify MP3s.
 
 See [Functional requirements](REQUIREMENTS.md) for implemented behavior, requested changes and open proposals.
 
@@ -114,7 +116,7 @@ Check the tracks you want to update, or use the table header checkbox for all vi
 
 Hover over a track or focus its row actions and choose **?** for file size, bitrate, sample rate, duration, tags and the full path. Press **Escape** or **OK** to close. Hover over a folder in the tree and click the open-folder icon to open it in Finder. The Windows action uses File Explorer.
 
-Choose the wrench (**Try fix**) to check one MP3 or retry a failed load. For a verified empty Helium2 play counter, **Repair tag** removes the malformed header in place without a backup. Cancel leaves the file untouched. This cannot recover missing audio or repair arbitrary tag damage.
+A **⚠ Fix** badge marks tracks with a possible repair. For verified extra zero padding or an empty second ID3 tag, **Repair tag** extends the main tag to the audio boundary without moving audio. Choose the wrench (**Try fix**) to check one MP3 or retry a failed load. For a verified empty Helium2 play counter, **Repair tag** removes the malformed header in place without a backup. Cancel leaves the file untouched. This cannot recover missing audio or repair arbitrary tag damage.
 
 Hover over a row or focus it with the keyboard to reveal two buttons on the right. **Use filename as title** selects that track and fills the title editor without the MP3 extension. Review the changes before saving. **Delete track** opens a permanent deletion confirmation for that row, regardless of which tracks are checked.
 

@@ -7,6 +7,7 @@ export type Track = Patch & {
   title?: string
   duration?: number
   legacy?: boolean
+  repairHint?: 'padding'|'counter'
   genres?: string[]
   error?: string
 }

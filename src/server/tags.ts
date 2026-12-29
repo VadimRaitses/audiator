@@ -59,7 +59,9 @@ export function edit(data:Buffer, patch:Patch) {
     if (!data[p] && data.subarray(p, end).every(x => !x)) break
     const id = data.toString('latin1', p, p+4)
     const next = p + 10 + readSize(data.subarray(p+4, p+8), version === 4)
-    if (!/^[A-Z0-9]{4}$/.test(id) || next > end || data[p+8] || data[p+9])
+    // The ID3v2.3 TLEN file-alter flag is safe to retain for tag-only edits.
+    const durationFlag = version===3 && id==='TLEN' && data[p+8]===0x40
+    if (!/^[A-Z0-9]{4}$/.test(id) || next > end || (data[p+8] && !durationFlag) || data[p+9])
       throw Error('Unsupported or damaged ID3 frame')
     if (!changes.has(id)) frames.push(data.subarray(p, next))
     else if (!replaced.has(id)) {

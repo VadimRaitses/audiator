@@ -1,5 +1,6 @@
+import { healthIdentity } from './volume'
 import { HealthWatch } from './health-watch'
-import { members, publish, settings, savedReport, offlineReport } from './health-store'
+import { beginScan, cachedEntries, checkpoint, clearScan, pendingScan, members, publish, settings, savedReport, offlineReport } from './health-store'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import fs from 'node:fs/promises'
@@ -171,12 +172,24 @@ export async function scanHealth(current:Library,roots:string[],deep:boolean,sta
     signal.throwIfAborted()
     if (library?.session!==current.session) throw Error('Library changed. Start a new scan.')
   }
+  check()
+  if (!changes) beginScan(current,roots,deep)
+  const staged:Entry[]=[]
+  const locations=new Map<string,{identity:string,old?:string}>()
   const branches = new Set(changes?.branches)
   const directories = new Set(changes?.directories)
   for (const root of roots) {
     check()
     try {
       const stats = await fs.statfs(root)
+      if (!changes || changes.reconnect) {
+        const identity=await healthIdentity(root)
+        check()
+        if (identity) {
+          const old=db.prepare('SELECT root FROM health_locations WHERE identity=?').get(identity)?.root
+          locations.set(root,{identity,old:old && old!==root ? String(old) : undefined})
+        }
+      }
       volumes.push({root,total:stats.blocks*stats.bsize,free:stats.bfree*stats.bsize})
       if (!changes || changes.reconnect) branches.add(root)
     } catch (error) {
@@ -205,7 +218,12 @@ export async function scanHealth(current:Library,roots:string[],deep:boolean,sta
     const key = [stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join()
     const old = prior.get(file)
     const same = old?.key===key && !old.data?.error
-    index.set(file,{...(same ? old : {}),file,bytes:stat.size,key,folderArt,linked:stat.nlink>1})
+    const entry={...(same ? old : {}),file,bytes:stat.size,key,folderArt,linked:stat.nlink>1}
+    index.set(file,entry)
+    if (!changes) {
+      staged.push(entry)
+      if (staged.length>=256) check()
+    }
     exists.add(file)
     status.total=exists.size
   }
@@ -230,13 +248,16 @@ export async function scanHealth(current:Library,roots:string[],deep:boolean,sta
         }
         if (!item.isFile() || !audioMime(item.name)) continue
         try { await inspect(file,art) }
-        catch { skipped++; exists.add(file) }
+        catch { check(); skipped++; exists.add(file) }
+        if (staged.length>=256) checkpoint(current,staged)
       }
     } catch (error) {
-      if (roots.includes(dir) || changes?.branches.has(dir)) throw error
+      if (roots.includes(dir) || changes?.branches.has(dir) || staged.length>=256) throw error
       skipped++
     }
   }
+  check()
+  checkpoint(current,staged)
   if (changes) {
     // A missing subtree is removed only when a parent listing confirms its absence.
     for (const file of prior.keys()) {
@@ -282,6 +303,7 @@ export async function scanHealth(current:Library,roots:string[],deep:boolean,sta
   for (const entry of entries) sizes.set(entry.bytes,(sizes.get(entry.bytes) || 0)+1)
   check()
   const get = db.prepare('SELECT * FROM health_cache WHERE file=? AND stamp=?')
+  const previousFile=db.prepare('SELECT * FROM health_cache WHERE file=?')
   const put = db.prepare('INSERT OR REPLACE INTO health_cache VALUES (?,?,?,?,?)')
   status.phase = 'Reading tags and comparing files'
   const work = entries.filter(e=>!e.data || (!e.hash && !e.data.error && (sizes.get(e.bytes) || 0)>1))
@@ -290,8 +312,26 @@ export async function scanHealth(current:Library,roots:string[],deep:boolean,sta
   for (const entry of work) {
     check()
     const {file,key,bytes} = entry
-    const cached = get.get(file,key)
+    let cached = get.get(file,key)
+    const exact=!!cached
+    if (!cached) for (const [root,{identity,old}] of locations) {
+      if (!old || !within(root,file)) continue
+      const candidate=previousFile.get(path.join(old,path.relative(root,file)))
+      if (!candidate) continue
+      // A remount can change the device number. Require the same volume UUID
+      // and all remaining stamp fields before trusting the cached recording.
+      const priorKey=String(candidate.stamp)
+      if (priorKey===key || (identity.startsWith('uuid:') &&
+          priorKey.slice(priorKey.indexOf(','))===key.slice(key.indexOf(',')))) cached=candidate
+    }
     try {
+      if (exact && cached?.facts && (cached.hash || sizes.get(bytes)===1)) {
+        entry.data=JSON.parse(String(cached.facts))
+        entry.hash=cached.hash as string|undefined
+        entry.print=cached.fingerprint as string|undefined
+        status.done++
+        continue
+      }
       if ((await stamp(file)).key!==key) throw Error('Track changed during scan')
       entry.data = cached?.facts ? JSON.parse(String(cached.facts)) : await facts(file)
       entry.hash = cached?.hash as string | undefined
@@ -299,7 +339,7 @@ export async function scanHealth(current:Library,roots:string[],deep:boolean,sta
       if ((sizes.get(bytes) || 0)>1 && !entry.hash) entry.hash = await hashFile(file,signal)
       if ((await stamp(file)).key!==key) throw Error('Track changed during scan')
       check()
-      if (!entry.data?.error && (!cached?.facts || cached.hash!==entry.hash)) put.run(file,key,JSON.stringify(entry.data),entry.hash || null,entry.print ?? null)
+      if (!entry.data?.error && (!exact || !cached?.facts || cached.hash!==entry.hash)) put.run(file,key,JSON.stringify(entry.data),entry.hash || null,entry.print ?? null)
     } catch (error) {
       check()
       entry.data={error:message(error)}
@@ -336,11 +376,18 @@ export async function scanHealth(current:Library,roots:string[],deep:boolean,sta
   if (skipped) warnings.push(skipped+' files or folders could not be accessed.')
   if (missingFfmpeg) warnings.push('Install FFmpeg to enable acoustic matching.')
   if (printErrors) warnings.push(printErrors+' acoustic fingerprints unavailable.')
+  for (const root of branches) {
+    if (roots.includes(root) && !await directPath(root)) throw Error('Drive disconnected during scan')
+  }
+  check()
   const report = summarize(entries,volumes,warnings)
   report.acoustic = deep
   report.updatedAt = Math.max(Date.now(),(previous?.updated || 0)+1)
   report.scannedAt = changes && previous ? previous.scanned : report.updatedAt
-  publish(current,prior,entries,report,deep)
+  publish(current,prior,entries,report,deep,!changes)
+  for (const [root,{identity}] of locations)
+    db.prepare('INSERT OR REPLACE INTO health_locations VALUES (?,?)').run(identity,root)
+  provisional=undefined
   watcher?.observe(roots,seen,!changes || changes.reconnect)
   notice=undefined
   status.phase = 'Complete'
@@ -357,7 +404,9 @@ export async function health(action:string,deep:boolean,compare:boolean) {
       if (within(other,current.root) || within(current.root,other)) throw Error('Choose a separate drive or folder.')
       roots.push(other)
     }
+    recovery=undefined
     await flushHealth(current)
+    current.db.prepare('DELETE FROM health_cancelled WHERE root=?').run(current.root)
     job?.controller.abort()
     const controller = new AbortController()
     const status:HealthProgress = {phase:'Finding tracks',done:0,total:0}
@@ -365,11 +414,18 @@ export async function health(action:string,deep:boolean,compare:boolean) {
     manual = scanHealth(current,roots,deep,status,controller.signal).catch(error=>{status.error=message(error)})
   }
   if (!job || job.session!==current.session) throw Error('Start a new health scan.')
-  if (action==='cancel') job.controller.abort()
+  if (action==='cancel') {
+    job.controller.abort()
+    clearScan(current)
+    current.db.prepare('INSERT OR IGNORE INTO health_cancelled VALUES (?)').run(current.root)
+  }
   return job.status
 }
 
 // Batch bursts of writes and serialize refreshes with full scans.
+let provisional:HealthReport|undefined
+let progress:HealthProgress|undefined
+let recovery:{roots:string[],deep:boolean}|undefined
 let manual:Promise<void> = Promise.resolve()
 let automatic:Promise<void>|undefined
 let pendingChanges:Changes|undefined
@@ -380,7 +436,7 @@ let backgroundSession:string|undefined
 const offline = new Set<string>()
 
 export function queueHealth(current:Library,change:Partial<{directory:string,branch:string,files:string[],reconnect:boolean}>) {
-  if (current.session!==library?.session || (!settings(current) && job?.session!==current.session)) return
+  if (current.session!==library?.session || (!settings(current) && !recovery && job?.session!==current.session)) return
   const pending = pendingChanges ??= {directories:new Set(),branches:new Set(),files:new Set(),reconnect:false}
   if (change.directory) pending.directories.add(change.directory)
   if (change.branch) pending.branches.add(change.branch)
@@ -407,21 +463,38 @@ export async function flushHealth(current:Library) {
   if (timer) clearTimeout(timer)
   timer=undefined
   if (automatic) return automatic
-  if (!pendingChanges) return
+  if (!pendingChanges && !recovery) return
   const run = async()=>{
     await manual
+    if (current.session!==library?.session) return
+    if (recovery) {
+      const {roots,deep}=recovery
+      const status={phase:'Finding tracks',done:0,total:0}
+      progress=status
+      try {
+        await scanHealth(current,roots,deep,status,new AbortController().signal)
+        if (current.session===library?.session) recovery=undefined
+      } catch(error) {
+        if (current.session===library?.session) {
+          pendingChanges=undefined
+          notice='Recovery paused. Reconnect the original drives or start a new scan. '+message(error)
+        }
+        return
+      } finally { if (progress===status) progress=undefined }
+    }
     while (pendingChanges && current.session===library?.session) {
       const changes = pendingChanges
       pendingChanges=undefined
       const saved = settings(current)
       if (!saved) continue
       const status = {phase:'Updating index',done:0,total:0}
+      progress=status
       try {
         await scanHealth(current,saved.volumes.map(v=>v.root),saved.deep,status,new AbortController().signal,changes)
         if (current.session===library?.session) notice=undefined
       } catch (error) {
         if (current.session===library?.session) notice='Health update incomplete. '+message(error)
-      }
+      } finally { if (progress===status) progress=undefined }
     }
   }
   automatic=run().finally(()=>{if (backgroundSession===current.session) automatic=undefined})
@@ -431,11 +504,14 @@ export async function flushHealth(current:Library) {
 export function latestHealth(known?:number):HealthProgress {
   const unchanged = library && known && library.db.prepare('SELECT updated FROM health_reports WHERE root=?').get(library.root)?.updated===known
   const report = unchanged ? undefined : library ? savedReport(library.db,library.root) : offlineReport(databasePath)
+  const ongoing=progress || (job && !job.status.error && !job.status.report ? job.status : undefined)
   const offlineNote = offline.size ? [...offline].join(', ')+' disconnected. Showing saved results.' : undefined
-  return {phase:'Saved report',done:0,total:0,report,notice:offlineNote || notice,updating:!!(pendingChanges || automatic)}
+  return {phase:ongoing?.phase || 'Saved report',done:ongoing?.done || 0,total:ongoing?.total || 0,
+    report:report ?? (!unchanged && provisional && provisional.updatedAt!==known ? provisional : undefined),
+    notice:offlineNote || notice,updating:!!(pendingChanges || automatic || ongoing)}
 }
 
-export function watchHealth(current:Library) {
+export async function watchHealth(current:Library) {
   job?.controller.abort()
   job=undefined
   backgroundSession=current.session
@@ -452,7 +528,35 @@ export function watchHealth(current:Library) {
     (root,missing)=>{ if (missing) offline.add(root); else offline.delete(root) }
   )
   const saved = settings(current)
-  if (saved) {
+  progress=undefined
+  provisional=undefined
+  recovery=pendingScan(current)
+  if (!saved && !current.db.prepare('SELECT 1 FROM health_cancelled WHERE root=?').get(current.root)) {
+    if (!recovery && current.db.prepare('SELECT 1 FROM health_locations LIMIT 1').get()) {
+      const identity=await healthIdentity(current.root).catch(()=>undefined)
+      if (current.session!==library?.session) return
+      const old=identity && current.db.prepare('SELECT root FROM health_locations WHERE identity=?').get(identity)?.root
+      if (old && old!==current.root) {
+        const previous=settings({...current,root:String(old)})
+        if (previous) recovery={roots:[current.root],deep:previous.deep}
+      }
+    }
+    const roots=recovery?.roots || [current.root]
+    const entries=cachedEntries(current,roots)
+    if (entries.length) {
+      const deep=recovery?.deep ?? entries.some(e=>e.print!=null)
+      recovery={roots,deep}
+      // The old cache has no trustworthy folder artwork or completeness information.
+      provisional=summarize(entries.map(e=>({...e,print:undefined})),roots.map(root=>({root,total:0,free:0})),
+        ['Partial cache. Artwork, duplicate matches and counts may change after verification.'])
+      provisional.updatedAt=-1
+      provisional.acoustic=deep
+    }
+  }
+  if (recovery) {
+    watcher.observe(recovery.roots,new Map(),true)
+    void flushHealth(current)
+  } else if (saved) {
     watcher.observe(saved.volumes.map(v=>v.root),new Map(),true)
     queueHealth(current,{reconnect:true})
   }

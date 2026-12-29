@@ -45,8 +45,10 @@ jobs:
             echo "Keeping existing draft"
             exit 0
           fi
-          printf '\n' >> "$RUNNER_TEMP/notes.md"
-          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body >> "$RUNNER_TEMP/notes.md"
+          if ! grep -Fxq '<!-- merged-pull-requests -->' "$RUNNER_TEMP/notes.md"; then
+            printf '\n' >> "$RUNNER_TEMP/notes.md"
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body >> "$RUNNER_TEMP/notes.md"
+          fi
           gh release create "$TAG" --verify-tag --draft --title "Audiator $TAG" --notes-file "$RUNNER_TEMP/notes.md"
   validate:
     needs: notes

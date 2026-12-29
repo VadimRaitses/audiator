@@ -1,11 +1,15 @@
+## Release notes
+
+<!-- Describe user-visible changes as short bullets. This section goes into CHANGELOG.md. -->
+
 ## Changes
 
-Describe the user impact and link related issues. Include screenshots for UI changes.
+<!-- Link related issues, explain implementation decisions and include screenshots for UI changes. -->
 
 ## Verification
 
 - [ ] Ran `make test` and listed any skipped checks.
-- [ ] Tested affected desktop platforms and file operations on disposable music where applicable.
-- [ ] Updated relevant docs and added user-facing changes under Unreleased in CHANGELOG.md.
+- [ ] Tested affected platforms and file operations on disposable music where applicable.
+- [ ] Updated relevant documentation.
 
-Describe any migration, data-loss or rollback risks.
+<!-- Describe migration, data-loss or rollback risks here. -->

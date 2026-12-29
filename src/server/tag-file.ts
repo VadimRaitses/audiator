@@ -53,13 +53,23 @@ async function writeAt(file:FileHandle, position:number, buffer:Buffer) {
   if (!saved.equals(buffer)) throw Error('Tag read-back failed')
 }
 
-export async function repairCandidate(path:string) {
+export async function repairCandidate(path:string,preview=false) {
   const file = await fs.open(path,constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
     const {size} = await file.stat()
-    if (size<39 || !emptyHeliumCounter(await readAt(file,0,39))) return false
-    await repairedTag(file,size)
-    return true
+    if (size<12) return
+    const header=await readAt(file,0,Math.min(size,39))
+    if (emptyHeliumCounter(header)) {
+      if (!preview) await repairedTag(file,size)
+      return 'counter' as const
+    }
+    if (header.toString('latin1',0,3)!=='ID3') return
+    const length=tagLength(header)
+    if (length+2>size || length>32*1024*1024) return
+    const gap=await verifyAudioBoundary(file,length,size)
+    if (!gap) return
+    if (!preview) await joinedTag(file,length,gap)
+    return 'padding' as const
   } finally { await file.close() }
 }
 
@@ -77,11 +87,45 @@ async function repairedTag(file:FileHandle,size:number) {
 }
 
 interface TagOptions {
-  repairCounter?:boolean
+  repair?:'padding'|'counter'
   legacy:boolean
   untagged:boolean
   name:string
   footerOnly:boolean
+}
+
+// Some older encoders left a second empty ID3 tag and zero padding before the audio.
+async function verifyAudioBoundary(file:FileHandle,length:number,size:number) {
+  const sync=await readAt(file,length,2)
+  if (sync[0]===255 && (sync[1]&224)===224) return
+  const limit=64*1024
+  const data=await readAt(file,length,Math.min(size-length,limit+3*1441))
+  let offset=0
+  if (data.toString('latin1',0,3)==='ID3') {
+    offset=tagLength(data)
+    if (offset>limit || data.subarray(10,offset).some(byte=>byte!==0))
+      throw Error('Unexpected second ID3 tag. File unchanged.')
+  }
+  while (offset<limit && data[offset]===0) offset++
+  if (!frameRun(data,offset)) throw Error('Cannot locate MPEG audio. File unchanged.')
+  return data.subarray(0,offset)
+}
+
+async function joinedTag(file:FileHandle,length:number,gap:Buffer) {
+  if (!gap.length || length+gap.length>32*1024*1024) throw Error('Invalid ID3 padding size.')
+  const tag=await readAt(file,0,length)
+  edit(tag,{}) // Validate the original frames before extending the tag.
+  const original=Buffer.concat([tag,gap])
+  const updated=Buffer.from(original)
+  updated.fill(0,length)
+  let bytes=updated.length-10
+  for (let i=9;i>=6;i--) {
+    updated[i]=bytes & 127
+    bytes>>>=7
+  }
+  edit(updated,{})
+  await parseBuffer(updated,{mimeType:'audio/mpeg'},{skipCovers:true})
+  return {original,updated}
 }
 
 export async function updateTag(path:string, expected:string, patch:Patch, options:TagOptions) {
@@ -111,7 +155,7 @@ export async function updateTag(path:string, expected:string, patch:Patch, optio
       }
     }
     await check()
-    if (/\.flac$/i.test(name) && !options.repairCounter) {
+    if (/\.flac$/i.test(name) && !options.repair) {
       const {original,updated} = await flacEdit(file,stat.size,patch,readAt)
       const {common} = await parseBuffer(updated,{mimeType:'audio/flac'},{skipCovers:true})
       for (const [key,value] of Object.entries(patch)) {
@@ -123,7 +167,15 @@ export async function updateTag(path:string, expected:string, patch:Patch, optio
     }
     if (!/\.mp3$/i.test(name)) throw Error('Tag editing supports MP3 and FLAC only.')
     const header = await readAt(file,0,10)
-    if (options.repairCounter) {
+    if (options.repair==='padding') {
+      const length=tagLength(header)
+      const gap=await verifyAudioBoundary(file,length,stat.size)
+      if (!gap) throw Error('Padding changed. Check the track again.')
+      const {original,updated}=await joinedTag(file,length,gap)
+      await commit(0,original,updated)
+      return
+    }
+    if (options.repair==='counter') {
       const {original,updated} = await repairedTag(file,stat.size)
       await commit(0,original,updated)
       return
@@ -174,8 +226,7 @@ export async function updateTag(path:string, expected:string, patch:Patch, optio
     }
     const length = tagLength(header)
     if (length > 32*1024*1024 || length+2 > stat.size) throw Error('Invalid or oversized ID3 tag')
-    const sync = await readAt(file,length,2)
-    if (sync[0] !== 255 || (sync[1]&224) !== 224) throw Error('Cannot locate MPEG audio')
+    await verifyAudioBoundary(file,length,stat.size)
     const original = Buffer.concat([header,await readAt(file,10,length-10)])
     const updated = edit(original,patch)
     const {common} = await parseBuffer(decoderView(updated),{mimeType:'audio/mpeg'},{skipCovers:true, id3v23Separator:''})
