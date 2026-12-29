@@ -176,3 +176,11 @@
 
 - Verify Shanling M0 Pura import paths against a playlist exported by the device.
 - Verify Windows builds and both desktop interfaces on their target systems before public distribution.
+
+## Release documentation and distribution
+
+- Maintain user-facing changes under Unreleased. Give each release one nonempty version section in CHANGELOG.md and keep release instructions in RELEASING.md.
+- For a version tag on the default branch history, verify both npm manifests and extract only the matching changelog section. Append GitHub-generated pull request notes.
+- Create a draft before desktop validation so runner or signing failures leave the release description available for review.
+- Allow a maintainer to backfill a missing draft from the default branch for an existing tag without changing the tag or starting desktop builds.
+- Preserve edited draft notes on retries. Attach the Windows executable, notarized macOS ZIP and checksums only after both builds succeed. Never publish automatically or update published releases.

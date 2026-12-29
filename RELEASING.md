@@ -21,26 +21,34 @@ Keep credentials outside the repository. PR builds use local ad hoc signing and 
 ## Prepare the release PR
 
 - Use patch versions for fixes and minor versions for milestones. Reserve 1.0.0 for the public launch.
-- For the first release use the prepared 0.3.0 manifests. For later versions run e.g. `npm version 0.3.1 --no-git-tag-version` and commit both npm files.
-- Move Unreleased entries under a heading such as `## 0.3.1`. Review installation instructions and known limitations.
+- For the next patch run `npm version 0.3.1 --no-git-tag-version` and commit both npm files.
+- Move Unreleased entries under a unique heading such as `## 0.3.1`. Keep the Unreleased heading for the next cycle. Preview with `node desktop/release-notes.cjs v0.3.1`. Update REQUIREMENTS.md for changed behavior. Review installation instructions and known limitations.
 - Run `npm ci`, `make test` and `make rebuild`. Merge after both platform checks pass. Include all source files and workflows needed for a clean checkout.
 
 ## Tag the merged commit
 
-From a clean macOS checkout of the default branch, run the following for the first release.
+From a clean macOS checkout of the default branch, run the following for the next patch after merging its version bump.
 
 ```sh
 git pull --ff-only
 make release-tag
-git show --stat v0.3.0
-git push origin v0.3.0
+git show --stat v0.3.1
+git push origin v0.3.1
 ```
 
-The Make target creates a local annotated tag only. Push the exact tag it prints. The workflow checks default-branch ancestry, package versions and the changelog, then tests and builds both platforms. Approve the signing job after reviewing the commit. The Mac job signs Node and the app, submits to Apple, staples the ticket and checks Gatekeeper. Signing failures block the draft.
+The Make target creates a local annotated tag only. Push the exact tag it prints. The Linux job verifies default-branch ancestry and version consistency, then creates a draft from the tagged changelog section and GitHub-generated notes. Maintainers write the changelog and update requirements in PRs. The workflow assembles the release description without committing changes to the repository.
+
+Desktop validation runs after the draft exists. Approve signing after reviewing the commit. The Mac job signs Node and the app, submits to Apple, staples the ticket and checks Gatekeeper. Both platform builds must succeed before the workflow attaches downloads and checksums. A draft alone does not indicate successful builds.
+
+## Backfill notes for v0.3.0
+
+After the workflow is merged, open **Actions → Draft desktop release → Run workflow**. Select the default branch, enter `v0.3.0` as the tag and run it. The manual run reads the current branch's changelog for the existing tag and skips desktop builds. It leaves the tag unchanged.
+
+Open **Releases** to review the draft. If a draft already exists, the workflow preserves its text. To update it manually, copy the output of `node desktop/release-notes.cjs v0.3.0` into the draft above the generated notes. Published releases are never edited by the workflow. A notes-only draft has no desktop downloads.
 
 ## Verify and publish
 
-1. Open **Releases** and review the draft for the correct tag. Supplement generated PR notes with the changelog, requirements and known issues.
+1. Open **Releases** and review the draft for the correct tag. Check that the changelog describes the tagged version and review the generated PR list and known issues.
 2. Download both assets and SHA256SUMS into one directory. Run `shasum -a 256 -c SHA256SUMS` on macOS.
 3. Test the downloaded Mac ZIP on the listed architecture and the unsigned Windows x64 EXE on a machine with WebView2. Check launch, playback, edits on disposable files, USB disconnect and reconnect, and SQLite persistence after restart.
 4. Publish manually after both platforms pass. Mark preview builds as prereleases. Record the release date in the changelog.
