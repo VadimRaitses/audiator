@@ -2,12 +2,24 @@
 
 ## Unreleased
 
+## 0.4.0
+
 - Browse duplicate groups in a compact artist and track tree.
 - Compare duplicate groups side by side, switch playback between copies and review quality and metadata differences.
 - Remember intentional copies and preview playlist impact before confirming individual removals.
 - Decode legacy Cyrillic MP3 tags in saved health reports and new duplicate comparisons.
 
 - Run validation on Linux and publish Windows builds only. Local macOS builds remain available.
+
+<!-- merged-pull-requests -->
+### Merged pull requests
+
+- Add Duplicate Manager with cross-drive playback and confirmed removal ([#4](https://github.com/VadimRaitses/audiator/pull/4))
+  - Review duplicate recordings across drives in a searchable artist and track tree.
+  - Compare file paths, audio quality and metadata side by side. Switch between copies at the same playback position when supported.
+  - Keep intentional duplicates out of the review list and restore them later.
+  - Preview playlist impact and possible metadata or quality loss before permanently deleting a single copy.
+  - Read legacy Cyrillic MP3 tags in cached health reports without rescanning.
 
 ## 0.3.1
 
