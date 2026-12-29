@@ -31,6 +31,34 @@
 - Allow maintainers to backfill a missing draft for an existing tag without rebuilding or retagging.
 - Attach both desktop downloads and SHA-256 checksums after successful builds. Publication remains manual.
 
+<!-- merged-pull-requests -->
+### Merged pull requests
+
+- release automation usb management state, know drives health, recover … ([#2](https://github.com/VadimRaitses/audiator/pull/2))
+  ### Library management
+  - Automatically reopen the most recently available USB drive.
+  - Display a known drives dialog when saved libraries are unavailable.
+  - Preserve Library Health results across application restarts.
+  - Resume interrupted health scans.
+  - Recover health reports from existing SQLite cache.
+  
+  ### Metadata management
+  - Detect malformed MP3 metadata and display repair indicators.
+  - Repair empty secondary ID3 tags and excessive padding.
+  - Preserve existing audio data during repairs.
+  
+  ### Playback and UI
+  - Add interactive playback seeking.
+  - Prevent folder tree rows from expanding on hover.
+  - Display full folder names through tooltips.
+  
+  ### Release automation
+  - Introduce automated release preparation through GitHub Actions.
+  - Generate changelog entries from merged PR descriptions.
+  - Automatically update package versions.
+  - Create release preparation pull requests.
+  - Generate release documentation independently of desktop builds.
+
 ## 0.3.0
 
 ### Library and playback
