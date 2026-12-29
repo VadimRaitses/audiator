@@ -5,7 +5,7 @@ import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { pipeline } from 'node:stream/promises'
-import { stamp, tracks } from './state'
+import { stamp, tracks, comparisonAudio } from './state'
 
 export function audioRange(header:string | undefined, size:number) {
   if (!size) return null
@@ -20,7 +20,7 @@ export function audioRange(header:string | undefined, size:number) {
 export async function streamAudio(req:IncomingMessage,res:ServerResponse,id:string) {
   const preview = id.endsWith('/preview')
   if (preview) id = id.slice(0,-8)
-  const track = tracks.get(id) ?? playlistAudio.get(id)
+  const track = tracks.get(id) ?? playlistAudio.get(id) ?? comparisonAudio.get(id)
   if (!track) return res.writeHead(404).end()
   try {
     const file = await open(track.file,constants.O_RDONLY | constants.O_NOFOLLOW)

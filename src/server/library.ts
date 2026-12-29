@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { readMetadata, repairCandidate, updateTag } from './tag-file'
-import { directPath, backupRoot, stamp, tracks, message, type Library } from './state'
+import { comparisonAudio, directPath, backupRoot, stamp, tracks, message, type Library } from './state'
 import { cacheUpdates, cacheTrack, loadFolders, storeFolder, storeBranch, view } from './catalog'
 import { DatabaseSync } from 'node:sqlite'
 import type { Track } from '../model'
@@ -70,6 +70,7 @@ export async function scan(root:string, database = databasePath) {
     db.prepare('INSERT OR REPLACE INTO library_history(root) VALUES (?)').run(root)
     library?.db.close()
     playlistAudio.clear()
+    comparisonAudio.clear()
     library = current
     await watchHealth(current)
     return result

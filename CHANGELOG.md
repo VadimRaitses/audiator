@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Browse duplicate groups in a compact artist and track tree.
+- Compare duplicate groups side by side, switch playback between copies and review quality and metadata differences.
+- Remember intentional copies and preview playlist impact before confirming individual removals.
+- Decode legacy Cyrillic MP3 tags in saved health reports and new duplicate comparisons.
+
 - Run validation on Linux and publish Windows builds only. Local macOS builds remain available.
 
 ## 0.3.1

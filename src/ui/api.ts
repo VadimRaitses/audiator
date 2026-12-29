@@ -1,4 +1,4 @@
-import type { HealthProgress, Artwork, FileInfo, PlaylistAction, PlaylistResult } from '../model'
+import type { DuplicateAction, DuplicateResult, HealthProgress, Artwork, FileInfo, PlaylistAction, PlaylistResult } from '../model'
 import type { LibraryView, SaveResult, Patch, Suggestions, AlbumPlan, AlbumMove, OtherFile, ConversionResult } from '../model'
 
 async function post<T>(action:string, body:object = {}):Promise<T> {
@@ -23,6 +23,7 @@ async function post<T>(action:string, body:object = {}):Promise<T> {
 }
 
 export const api = {
+  duplicates:(session:string,action:DuplicateAction)=>post<DuplicateResult>('duplicates',{session,action}),
   savedHealth:(session:string,known?:number)=>post<HealthProgress>('health',{session,action:'latest',known}),
   health:(session:string,action:'start'|'status'|'cancel',deep=false,compare=false)=>
     post<HealthProgress>('health',{session,action,deep,compare}),

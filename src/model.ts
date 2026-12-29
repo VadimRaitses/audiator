@@ -141,3 +141,37 @@ export interface HealthProgress {
   report?:HealthReport
   error?:string
 }
+
+export interface DuplicateGroup {
+  key:string
+  intentional:boolean
+  rows:HealthRow[]
+}
+export interface DuplicateCopy {
+  path:string
+  audio?:string
+  drive:string
+  playlists:string[]
+  linked:boolean
+  readOnly:boolean
+  year?:number
+  trackNo?:number
+  sampleRate?:number
+  bits?:number
+  embedded?:boolean
+}
+export type DuplicateAction =
+  | {kind:'list'}
+  | {kind:'inspect',key:string}
+  | {kind:'mark',key:string,intentional:boolean}
+  | {kind:'preview',key:string,remove:string,keep:string}
+  | {kind:'remove',token:string}
+export interface DuplicateResult {
+  playlists?:string[]
+  groups?:DuplicateGroup[]
+  updated?:number
+  copies?:DuplicateCopy[]
+  token?:string
+  library?:LibraryView
+  warning?:string
+}

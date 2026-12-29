@@ -38,3 +38,6 @@ export async function stamp(file:string) {
 export function message(error:unknown) {
   return error instanceof Error ? error.message : String(error)
 }
+
+// Comparison streams never register tracks for ordinary edit or delete endpoints.
+export const comparisonAudio = new Map<string,{file:string,before:Awaited<ReturnType<typeof stamp>>}>()
