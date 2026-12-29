@@ -42,3 +42,15 @@ export function editLegacy(original:Buffer, patch:Patch, path:string) {
   }
   return updated
 }
+
+// Older health snapshots lack ID3 frame provenance. Require a suspicious letter
+// sequence before using the legacy decoder, even in a Cyrillic directory.
+export function displayLegacyTags(row:{path:string,title:string,artist?:string,album?:string,genre?:string}) {
+  if (!/\.mp3$/i.test(row.path)) return
+  for (const field of ['title','artist','album','genre'] as const) {
+    const value=row[field]
+    if (!value || !/[À-ÿ]{2}/.test(value)) continue
+    const decoded=legacyText(value,row.path)
+    if (decoded && decoded!==value && !decoded.includes('\uFFFD')) row[field]=decoded
+  }
+}

@@ -19,7 +19,7 @@ Snapshot for 2026-12-28. See [requirements](REQUIREMENTS.md) for detailed behavi
 
 ## Next requested work
 
-Start v0.4 with side-by-side duplicate review and playback in Library health. Add explained recommendations, intentional copies and confirmed removal.
+Duplicate Manager supports side-by-side review, shared playback, intentional groups and single-copy removal. Verify the interface and playback switching on both platforms with disposable libraries.
 
 For v0.5, expand search beyond loaded tracks and add offline browsing, remembered USB devices, cross-drive comparisons and offline playlist preparation. See [planned requirements](REQUIREMENTS.md#planned-for-v04--duplicate-management).
 

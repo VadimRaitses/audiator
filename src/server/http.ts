@@ -1,3 +1,4 @@
+import { duplicates } from './duplicates'
 import { health, latestHealth } from './health'
 import { artwork, picture, saveCover } from './artwork'
 import { searchCovers, onlinePicture } from './cover-search'
@@ -56,7 +57,7 @@ export function start() {
     try {
       let body = ''
       for await (const chunk of req.setEncoding('utf8')) body += chunk
-      if (!['/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
+      if (!['/duplicates','/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
       const data = JSON.parse(body || '{}')
       if (req.url === '/health' && data.action==='latest' && (!library || data.session===library.session))
         return res.end(JSON.stringify(latestHealth(data.known)))
@@ -65,6 +66,7 @@ export function start() {
         throw Error('Library changed. Choose the folder again.')
       const result = req.url === '/scan'
         ? await scan(await chooseFolder())
+        : req.url === '/duplicates' ? await duplicates(data.action)
         : req.url === '/health' ? await health(data.action,data.deep,data.compare)
         : req.url === '/artwork' ? await artwork(data.id)
         : req.url === '/save-cover' ? await saveCover(data.id,data.version,data.jpeg)

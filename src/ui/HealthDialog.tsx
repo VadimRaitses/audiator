@@ -16,7 +16,7 @@ function size(bytes:number) {
   return bytes ? Math.ceil(bytes/1000)+' KB' : '0 B'
 }
 
-function TrackResult({row}:{row:HealthRow}) {
+function TrackResult({row,duplicates}:{row:HealthRow,duplicates?:(group:number)=>void}) {
   return <tr>
     <td><strong>{row.title}</strong>
       <small><MusicLink artist={row.artist}/>{row.album && <> · <MusicLink artist={row.artist} album={row.album}/></>}</small>
@@ -24,12 +24,12 @@ function TrackResult({row}:{row:HealthRow}) {
     </td>
     <td>{row.path.split('.').pop()?.toUpperCase()}<small>{row.lossless?'Lossless':row.bitrate ? Math.round(row.bitrate/1000)+' kbps' : 'Unknown'}</small>
       <small>{size(row.bytes)}{row.duration ? ' · '+Math.round(row.duration)+' s' : ''}</small></td>
-    <td>{row.group && <strong>Group {row.group}</strong>}
+    <td>{row.group && (duplicates ? <button onClick={()=>duplicates(row.group!)}>Group {row.group}</button> : <strong>Group {row.group}</strong>)}
       <small>{row.matches.join(' · ')}</small>{row.recommendation}</td>
   </tr>
 }
 
-export function Results({report}:{report:HealthReport}) {
+export function Results({report,duplicates}:{report:HealthReport,duplicates?:(group:number)=>void}) {
   const [filter,setFilter] = useState<HealthIssue | 'all'>(()=>
     report.rows.some(row=>row.group) ? 'duplicate' : 'all')
   const [limit,setLimit] = useState(100)
@@ -57,7 +57,7 @@ export function Results({report}:{report:HealthReport}) {
       </div>
       <div className="health-list" key={filter}>
         <table><thead><tr><th>Track / File ({rows.length})</th><th>Quality</th><th>Review</th></tr></thead>
-          <tbody>{rows.slice(0,limit).map(row=><TrackResult key={row.path} row={row}/>)}</tbody>
+          <tbody>{rows.slice(0,limit).map(row=><TrackResult key={row.path} row={row} duplicates={duplicates}/>)}</tbody>
         </table>
         {!rows.length && <p>No tracks match this check.</p>}
         {limit<rows.length && <button onClick={()=>setLimit(limit+100)}>Show more</button>}
@@ -68,8 +68,8 @@ export function Results({report}:{report:HealthReport}) {
   </>
 }
 
-export function HealthDialog({session,root,report,setReport,close}:{
-  session:string,root:string,report?:HealthReport,setReport:(report:HealthReport)=>void,close:()=>void
+export function HealthDialog({session,root,report,setReport,close,duplicates}:{
+  duplicates?:(group?:number)=>void,session:string,root:string,report?:HealthReport,setReport:(report:HealthReport)=>void,close:()=>void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [deep,setDeep] = useState(report?.acoustic ?? true)
@@ -131,6 +131,7 @@ export function HealthDialog({session,root,report,setReport,close}:{
     onCancel={e=>{e.preventDefault(); if (status) cancel.current=true; else close()}}>
     <div className="health-summary">
       <h2 id="health-heading">Library health</h2>
+      {duplicates && report?.scannedAt && !status && <button onClick={()=>duplicates()}>Review duplicates</button>}
       <button onClick={()=>{if (status) cancel.current=true; else close()}}>{status?'Cancel scan':'Close'}</button>
     </div>
     {report?.scannedAt && <small>Last full scan {new Date(report.scannedAt).toLocaleString()} · Updated {new Date(report.updatedAt!).toLocaleString()}
@@ -149,7 +150,7 @@ export function HealthDialog({session,root,report,setReport,close}:{
     {error && <div role="alert">{error}</div>}
     {status ? <div role="status">{status.phase} · {status.phase==='Finding tracks' ? status.total+' found' : status.done+' / '+status.total}
       <progress value={status.phase==='Finding tracks' ? undefined : status.done} max={status.total || 1}/></div> :
-      report ? <Results key={report.volumes.map(v=>v.root).join()} report={report}/> :
+      report ? <Results key={report.volumes.map(v=>v.root).join()} report={report} duplicates={report.scannedAt ? duplicates : undefined}/> :
       loading ? <small>Loading saved report…</small> : !updating && session && <div><strong>{root}</strong><p>Check all folders, including unopened albums, for missing tags, artwork and duplicate files.</p>
         <p>Compare file contents and artist, title and duration. Acoustic matching uses FFmpeg to compare audio samples locally and can take longer on USB drives.</p>
         <small>Keep drives connected. Completing the first scan enables automatic health updates. Scanning never changes your music.</small></div>}

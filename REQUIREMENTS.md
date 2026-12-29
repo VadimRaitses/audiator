@@ -169,13 +169,14 @@
 - Keep each desktop catalog in per-user application data outside build outputs. Preserve it across rebuilds. Use the host folder chooser and keep library-relative paths consistent across platforms.
 - Document host-specific build and rebuild targets in the README and Make help.
 
-## Planned for v0.4 — Duplicate management
+### Duplicate management
 
+- Group duplicates by artist in a collapsible tree. Show each group once, under Mixed artists for conflicting tags or Unknown artist for missing tags. Expand the selected group’s artist when opening from Library health.
 - Open a duplicate group from Library health. Compare drive, path, format, bitrate, size, duration and tags side by side.
 - Play each available copy from the comparison view. Switching copies stops the previous preview. Identify disconnected or missing files.
 - Explain why the tracks matched and why a version is preferred. Show quality evidence and allow the user to choose when evidence is inconclusive.
-- Mark copies as intentional, remember that choice across scans and allow users to reverse it. Exclude intentional copies from cleanup suggestions.
-- Preview selected paths, affected playlists and estimated space recovery. Require confirmation, recheck file identities and ensure a retained copy still exists. Skip unsafe removals and report failures. Update playlists, catalog and health after successful deletions. Never delete automatically.
+- Mark copies as intentional, remember that choice across scans and allow users to reverse it. Exclude intentional groups from the manager’s review list while keeping raw matches visible in health reports.
+- Preview selected paths, affected playlists and estimated space recovery. Require confirmation, recheck file identities and ensure a retained copy still exists. Skip unsafe removals and report failures. Update playlists, catalog and health after successful deletions. Never delete automatically. Confirm one removal at a time and reject expired or reused confirmation tokens.
 
 ## Planned for v0.5 — Offline catalog and multiple drives
 

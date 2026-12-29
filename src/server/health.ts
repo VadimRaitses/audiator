@@ -1,3 +1,4 @@
+import { displayLegacyTags } from './id3v1'
 import { healthIdentity } from './volume'
 import { HealthWatch } from './health-watch'
 import { beginScan, cachedEntries, checkpoint, clearScan, pendingScan, members, publish, settings, savedReport, offlineReport } from './health-store'
@@ -75,6 +76,7 @@ function describe(entry:Entry) {
     if (!lossless && bitrate && Math.round(bitrate/1000)<192) row.issues.push('low')
     if (!folderArt && !data.embedded) row.issues.push('art')
   }
+  displayLegacyTags(row)
   return row
 }
 
@@ -113,7 +115,7 @@ export function summarize(entries:Entry[],volumes:HealthReport['volumes'],warnin
         const other = rows[j]
         if (Math.abs(row.duration-other.duration!)>2) continue
         if (artist && !row.issues.includes('generic') && artist===fold(other.artist) &&
-            fold(entries[i].data?.title)===fold(entries[j].data?.title)) match(i,j,'Tags + duration')
+            fold(row.title)===fold(other.title)) match(i,j,'Tags + duration')
         if (prints[i].length && similar(prints[i],prints[j])) match(i,j,'Acoustic')
       }
     }

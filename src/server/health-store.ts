@@ -1,3 +1,4 @@
+import { displayLegacyTags } from './id3v1'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync } from 'node:fs'
@@ -29,7 +30,11 @@ export function settings({db,root}:Library) {
 export function savedReport(db:DatabaseSync,root?:string):HealthReport | undefined {
   const saved = root ? db.prepare('SELECT report FROM health_reports WHERE root=?').get(root) :
     db.prepare('SELECT report FROM health_reports ORDER BY updated DESC LIMIT 1').get()
-  if (saved) return JSON.parse(String(saved.report))
+  if (saved) {
+    const report:HealthReport=JSON.parse(String(saved.report))
+    for (const row of report.rows) displayLegacyTags(row)
+    return report
+  }
 }
 
 export function offlineReport(file:string) {

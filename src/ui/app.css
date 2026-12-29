@@ -341,3 +341,31 @@ tr:hover .row-actions,tr:focus-within .row-actions{opacity:1;pointer-events:auto
 .library-paths button{text-align:left;white-space:normal;overflow-wrap:anywhere}
 .library-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .repair-hint{color:var(--text);background:var(--highlight);padding:2px 6px;margin-right:6px;font-size:12px;white-space:nowrap}
+
+.duplicates,.dup-compare{display:flex;flex-direction:column;min-height:0;min-width:0;gap:12px;flex:1}
+.dup-tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.dup-tools input,.dup-tools audio{flex:1;min-width:180px}
+.dup-tools audio{height:40px}
+.dup-tools button,.dup-tools input,.dup-tools select{font-size:14px;padding:8px 12px}
+.dup-work{display:grid;grid-template-columns:clamp(185px,21vw,300px) minmax(0,1fr);gap:16px;min-height:0;flex:1}
+.dup-list,.dup-cards{min-height:0;overflow:auto;overscroll-behavior:contain}
+.dup-list button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:var(--surface);color:var(--text);padding:9px;margin-bottom:3px}
+.dup-list .dup-track{padding:7px 9px 7px 27px;font-size:14px;font-weight:400}
+.dup-list strong,.dup-track span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dup-list button small{margin:0;white-space:nowrap}
+.dup-list button:hover,.dup-list .dup-artist[aria-expanded=true]{background:var(--raised)}
+.dup-list button[aria-pressed=true]{background:var(--highlight)}
+.dup-list small,.dup-card small{display:block;margin-top:4px}
+.dup-compare>.dup-tools:first-child{justify-content:space-between}
+.dup-cards{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(300px,1fr);align-items:start;gap:12px;flex:1}
+.dup-card{border:1px solid var(--border);background:var(--surface);border-radius:14px;padding:16px;overflow-wrap:anywhere}
+.dup-card[data-keep=true]{border-color:var(--check);background:var(--selection)}
+.dup-card>.dup-tools:first-child{justify-content:space-between;margin-bottom:12px}
+.dup-card>strong{display:block;margin-top:14px}
+.dup-card dl>div{display:grid;grid-template-columns:28% 1fr;border-top:1px solid var(--divider);padding:6px 0;font-size:14px}
+.dup-card dt{color:var(--muted)}
+.dup-card dd{margin:0}
+.dup-card .missing,.dup-review p{color:var(--error)}
+.dup-review{overflow-wrap:anywhere;overflow-y:auto}
+@media(max-width:759px){.dup-work{grid-template-columns:1fr}.dup-list{max-height:24vh}}
+.dup-risk small{color:var(--error);margin-bottom:8px}

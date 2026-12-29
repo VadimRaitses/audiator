@@ -1,3 +1,4 @@
+import { DuplicateManager } from './DuplicateManager'
 import { LibraryPicker } from './LibraryPicker'
 import { HealthDialog } from './HealthDialog'
 import { FileInfoDialog } from './FileInfoDialog'
@@ -40,6 +41,7 @@ export function App() {
   const [other,setOther] = useState<{relative:string,files:OtherFile[],scope:'inventory'|'folder'|'selected'} | null>(null)
   const [plan,setPlan] = useState<AlbumPlan | null>(null)
   const [deleting,setDeleting] = useState<Track | null>(null)
+  const [duplicateTarget,setDuplicateTarget]=useState<{group:number,updated?:number}>()
   const [healthOpen,setHealthOpen] = useState(false)
   const [healthReport,setHealthReport] = useState<HealthReport>()
   const [info,setInfo] = useState<FileInfo | null>(null)
@@ -317,6 +319,7 @@ export function App() {
           <div className="views" role="group" aria-label="Audiator views">
             <button aria-pressed={tab==='library'} onClick={()=>setTab('library')}>Music library</button>
             <button aria-pressed={tab==='lists'} disabled={!session} onClick={openPlaylists}>Playlists</button>
+            <button aria-pressed={tab==='duplicates'} disabled={!session} onClick={()=>{setDuplicateTarget(undefined);setTab('duplicates')}}>Duplicates</button>
             <button aria-pressed={usb} onClick={()=>setTab('usb')}>USB management</button>
           </div>
           <span className="volume-path" title={root || 'Choose a folder or mounted USB drive'}>
@@ -327,6 +330,14 @@ export function App() {
           {!usb && <button onClick={()=>open(false)}>Choose folder or USB drive</button>}
         </header>
         {usb && <UsbGuide/>}
+        {tab==='duplicates' && !healthOpen && <DuplicateManager key={session} session={session} target={duplicateTarget}
+          health={()=>setHealthOpen(true)} report={setProblem} changed={data=>{
+            setLibrary(data)
+            setHealthReport(undefined)
+            const valid=new Set(data.rows.map(row=>row.id))
+            setSelection(old=>({...old,ids:old.ids.filter(id=>valid.has(id)),
+              titles:Object.fromEntries(Object.entries(old.titles).filter(([id])=>valid.has(id)))}))
+          }}/>}
         {tab==='lists' && <Playlists session={session} loaded={rows} lists={library.playlists} activeId={playlistId} tracks={playlistRows}
           send={playlist} report={setProblem}/>}
         <div className="workspace" hidden={tab!=='library'}>
@@ -388,7 +399,7 @@ export function App() {
     {plan && <AlbumDialog plan={plan} root={root} cancel={()=>setPlan(null)} confirm={moveAlbums}/>}
     {deleting && <DeleteDialog path={root.replace(/\/$/,'')+'/'+deleting.name}
       cancel={()=>setDeleting(null)} confirm={removeTrack}/>}
-    {healthOpen && <HealthDialog session={session} root={root} report={healthReport} setReport={setHealthReport} close={()=>setHealthOpen(false)}/>}
+    {healthOpen && <HealthDialog duplicates={session ? group=>{setDuplicateTarget(group ? {group,updated:healthReport?.updatedAt} : undefined);setHealthOpen(false);setTab('duplicates')} : undefined} session={session} root={root} report={healthReport} setReport={setHealthReport} close={()=>setHealthOpen(false)}/>}
     {info && <FileInfoDialog info={info} close={()=>setInfo(null)}/>}
     {!!knownRoots.length && !session && <LibraryPicker roots={knownRoots} busy={busy}
       choose={path=>open(path!==undefined,path)} close={()=>setKnownRoots([])}/>}

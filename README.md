@@ -56,6 +56,15 @@ The health percentage counts tracks with no flagged issues. Checks include missi
 
 Review the paths, formats and quality before deciding what to keep. Lossless and bitrate labels are hints about the file format. The scan never deletes or modifies music. It caches results in SQLite for unchanged files. Uncheck acoustic matching for a faster first pass.
 
+## Duplicate Manager
+
+Complete a **Library health** scan, then open **Duplicates** in the header or click a group number in the health report. Use **Compare another drive or folder** during the scan to include a second collection. **Refresh** reloads the latest completed report.
+
+1. Expand an artist to see track groups. Artist counts show groups and track counts show copies. Search by artist, album, title or path. Compare the drive and folder, tags, artwork presence, size and audio properties. Scroll sideways for larger groups.
+2. Click **Listen** on different copies to compare the same playback position when the format supports seeking. A higher bitrate or lossless container cannot prove a better source.
+3. Choose **Keep all as intentional** to hide a group from review. The **Intentional** filter lets you reverse this. Changes to the indexed copies may bring a group back for review. Library health still counts raw matches.
+4. To remove a copy, explicitly select **Keep** on another available version, then **Review removal**. Check the paths, metadata differences, estimated space and affected Audiator playlists. Confirm one permanent deletion at a time. There is no backup, undo or metadata transfer. Exported M3U files are not edited.
+
 ## Album artwork and search
 
 Click the cover or music note beside the current player title. The preview uses a folder cover first and falls back to embedded artwork. Select a picture already in the folder, choose **Browse photos** for a local image, or edit the suggested artist and album and click **Search online**.
