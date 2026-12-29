@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Run validation on Linux and publish Windows builds only. Local macOS builds remain available.
+
 ## 0.3.1
 
 ### MP3 editing

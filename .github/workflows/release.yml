@@ -3,9 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag for a notes-only draft (for example v0.3.0)
+        description: Existing release tag (for example v0.3.1)
         required: true
         type: string
+      build_windows:
+        description: Build and attach the Windows executable from this tag
+        type: boolean
+        default: false
   push:
     tags: ['v*']
 permissions:
@@ -16,6 +20,8 @@ env:
   GH_REPO: ${{ github.repository }}
 jobs:
   notes:
+    outputs:
+      revision: ${{ steps.resolve.outputs.revision }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -25,12 +31,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Check the tag and extract the changelog
+        id: resolve
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           git merge-base --is-ancestor "refs/tags/$TAG" "origin/$DEFAULT_BRANCH"
+          revision=$(git rev-parse "refs/tags/$TAG^{commit}")
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$revision" == "$GITHUB_SHA" ]]
             node desktop/check-release.cjs "$TAG"
           else
             [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]
@@ -52,60 +62,38 @@ jobs:
           gh release create "$TAG" --verify-tag --draft --title "Audiator $TAG" --notes-file "$RUNNER_TEMP/notes.md"
   validate:
     needs: notes
-    if: github.event_name == 'push'
-    runs-on: macos-15
+    if: github.event_name == 'push' || inputs.build_windows
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: brew install ffmpeg
-      - run: npm ci
-      - run: make test
-  windows:
-    needs: validate
-    uses: ./.github/workflows/windows.yml
-  mac:
-    needs: validate
-    environment: macos-signing
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-        with:
+          ref: ${{ needs.notes.outputs.revision }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+      - run: node desktop/check-release.cjs "$TAG"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm ci
-      - run: make mac
-      - run: bash mac/notarize.sh
-        env:
-          MAC_CERT_BASE64: ${{ secrets.MAC_CERT_BASE64 }}
-          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Audiator-macOS
-          path: dist/Audiator-macOS-*.zip
-          if-no-files-found: error
+      - run: make test
+  windows:
+    needs: [notes, validate]
+    uses: ./.github/workflows/windows.yml
+    with:
+      revision: ${{ needs.notes.outputs.revision }}
   attach:
-    needs: [mac, windows]
+    needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          merge-multiple: true
+          name: Audiator-Windows-x64
       - run: |
-          sha256sum Audiator.exe Audiator-macOS-*.zip > SHA256SUMS
+          sha256sum Audiator.exe > SHA256SUMS
           [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" == true ]]
-          gh release upload "$TAG" Audiator.exe Audiator-macOS-*.zip SHA256SUMS --clobber
+          gh release upload "$TAG" Audiator.exe SHA256SUMS --clobber
         env:
           GH_TOKEN: ${{ github.token }}

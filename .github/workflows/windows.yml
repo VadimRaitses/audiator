@@ -2,6 +2,10 @@ name: Build Windows desktop
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: false
 permissions:
   contents: read
 jobs:
@@ -9,6 +13,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
