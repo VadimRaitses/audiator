@@ -2,7 +2,30 @@
 
 ## Unreleased
 
+## 0.3.1
+
+### MP3 editing
+
+- Show a Fix badge on affected MP3 tracks and preview repairs for extra padding or an empty second ID3 tag.
+- Support ID3v2.3 duration frames with the file-alter flag. Preserve empty secondary ID3 tags and zero padding before audio, verifying three MP3 frames after gaps up to 64 KiB.
+
+### Library selection
+
+- Reopen the most recently used available library on startup. List known drives and folders when all saved paths are unavailable.
+- Keep long folder names on one line when hover controls appear. Hover over a truncated name to see it in full.
+
+### Library health
+
+- Resume interrupted scans when reopening a library and show background progress. Restore a provisional dashboard from older cached tracks while verifying files.
+- Preserve the last completed report and reuse analysis for verified unchanged files after a library rename.
+
+### Playback
+
+- Drag the progress slider or click the timeline to seek forward and backward during playback.
+
 ### Release documentation
+
+- Run **Prepare release** after merging feature PRs to collect their release notes and open a changelog and version update PR.
 
 - Create draft notes from the version's changelog and GitHub's merged pull request summary before desktop validation starts.
 - Allow maintainers to backfill a missing draft for an existing tag without rebuilding or retagging.

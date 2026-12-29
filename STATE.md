@@ -9,7 +9,7 @@ Snapshot for 2026-12-28. See [requirements](REQUIREMENTS.md) for detailed behavi
 
 - Inspect technical details from the track row and open folders in the system file manager.
 
-- **Try fix** retries individual unreadable tracks and offers confirmed repair of the empty Helium2 counter. Other corruption remains unsupported.
+- **Try fix** retries individual unreadable tracks and offers confirmed repair of the empty Helium2 counter. The Fix badge also offers confirmed repair of verified gaps and empty secondary ID3 tags.
 
 - Browse local folders and USB volumes, restore library state, sync branches, search and filter loaded tracks.
 - Review and save MP3 and FLAC tags individually or in batches. **Titles from filenames** previews a distinct title for each selected MP3.
@@ -19,7 +19,9 @@ Snapshot for 2026-12-28. See [requirements](REQUIREMENTS.md) for detailed behavi
 
 ## Next requested work
 
-Load the top level first, then index remaining folders gradually. Keep browsing responsive and include newly discovered tracks in search and filters. Currently, opening folders or explicitly syncing the root loads tracks beyond the top level.
+Start v0.4 with side-by-side duplicate review and playback in Library health. Add explained recommendations, intentional copies and confirmed removal.
+
+For v0.5, expand search beyond loaded tracks and add offline browsing, remembered USB devices, cross-drive comparisons and offline playlist preparation. See [planned requirements](REQUIREMENTS.md#planned-for-v04--duplicate-management).
 
 ## Open and deferred work
 

@@ -17,3 +17,38 @@ test('uses existing padding and preserves unrelated frames', () => {
 test('rejects unsupported tags and malformed audio', () => {
   for (const input of ['ID3\x02','invalid']) assert.throws(()=>edit(Buffer.from(input),{genre:'Rock'}))
 })
+
+test('preserves flagged TLEN and empty secondary tags or padding before verified audio',async t=>{
+  const fs=require('node:fs/promises')
+  const path=require('node:path')
+  const {stamp}=require('../src/server/state')
+  const {updateTag}=require('../src/server/tag-file')
+  const dir=await fs.realpath(await fs.mkdtemp(path.join(require('node:os').tmpdir(),'tag-gap-')))
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}))
+  const name=path.join(dir,'song.mp3')
+  const tag=Buffer.alloc(110)
+  tag.set([73,68,51,3,0,0,0,0,0,100])
+  tag.write('TLEN',10)
+  tag.set([7,64,0,0],17)
+  tag.write('205897',21)
+  const frame=Buffer.alloc(835)
+  frame.set([255,251,208,96])
+  const empty=Buffer.alloc(2883)
+  empty.set([73,68,51,3,0,0,0,0,15,118])
+  for (const gap of [empty,Buffer.alloc(835)]) {
+    const tail=Buffer.concat([gap,frame,frame,frame])
+    await fs.writeFile(name,Buffer.concat([tag,tail]))
+    await updateTag(name,(await stamp(name)).key,{artist:'Paul Gilbert'},{name})
+    const saved=await fs.readFile(name)
+    assert.deepEqual(saved.subarray(0,27),tag.subarray(0,27))
+    assert.ok(saved.subarray(27,110).includes('Paul Gilbert'))
+    assert.deepEqual(saved.subarray(110),tail)
+  }
+  empty[15]=1
+  for (const tail of [Buffer.concat([empty,frame,frame,frame]),Buffer.concat([Buffer.alloc(15),frame,frame])]) {
+    const original=Buffer.concat([tag,tail])
+    await fs.writeFile(name,original)
+    await assert.rejects(updateTag(name,(await stamp(name)).key,{artist:'Test'},{name}),/File unchanged/)
+    assert.deepEqual(await fs.readFile(name),original)
+  }
+})

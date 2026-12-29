@@ -70,7 +70,7 @@ export function FolderTree({root,loaded,branch,sync,organize,convert,openFolder,
     const nested = relative && parents.has(relative)
     const hint = marked ? 'Tags saved in this folder' : nested ? 'Tags saved in a subfolder' : undefined
     const button = <button className={marked ? 'updated' : nested ? 'updated-child' : undefined}
-      title={hint} aria-current={active && keys.length===branch.length || undefined}
+      title={hint ? label+' — '+hint : label} aria-current={active && keys.length===branch.length || undefined}
       onClick={choose}>{marked ? '✓ ' : nested ? '● ' : ''}{prefix}{label}{unloaded ? ' …' : ' ('+node.items.length+')'}</button>
     return <>
       <div className="folder-row" data-files={extra ? (extra.audio?'audio':'other') : undefined}>

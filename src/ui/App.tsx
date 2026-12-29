@@ -1,3 +1,4 @@
+import { LibraryPicker } from './LibraryPicker'
 import { HealthDialog } from './HealthDialog'
 import { FileInfoDialog } from './FileInfoDialog'
 import { convertible, editableTags } from '../formats'
@@ -32,6 +33,7 @@ export function App() {
   const [picker,setPicker] = useState<Picker|null>(null)
   const [playlistId,setPlaylistId] = useState<string>()
   const [playlistRows,setPlaylistRows] = useState<Track[]>([])
+  const [knownRoots,setKnownRoots] = useState<string[]>([])
   const [library,setLibrary] = useState(empty)
   const [selection,setSelection] = useState(defaults)
   const [busy,setBusy] = useState(true)
@@ -75,11 +77,15 @@ export function App() {
     }
   }
 
-  function open(restorePage:boolean) {
+  function open(restorePage:boolean, requested?:string) {
     return run(restorePage?'Restoring library…':'Choosing folder…', async()=>{
-      const data = await (restorePage ? api.restore() : api.choose())
+      const data = await (restorePage ? api.restore(requested) : api.choose())
       setStatus('')
-      if (!data?.session) return
+      if (!data?.session) {
+        if (data && 'knownRoots' in data) setKnownRoots(data.knownRoots)
+        return
+      }
+      setKnownRoots([])
       setLibrary(data)
       setHealthReport(undefined)
       setPlaylistId(undefined)
@@ -89,7 +95,7 @@ export function App() {
   }
 
   useEffect(()=>{void open(true)},[])
-  // An app launched with its only saved drive disconnected can recover in place.
+  // An app launched with all saved drives disconnected can recover in place.
   useEffect(()=>{
     if (session || busy) return
     let stopped=false
@@ -99,6 +105,7 @@ export function App() {
         const data = await api.restore()
         if (stopped) return
         if (data?.session) {
+          setKnownRoots([])
           setLibrary(data)
           setHealthReport(undefined)
           setSelection(restore(data.session,sessionStorage))
@@ -165,9 +172,9 @@ export function App() {
       const result = await api.repair(session,row.name,apply ? row.id : undefined)
       setLibrary(result.library)
       setStatus('')
-      if (result.outcome==='counter') setRepair(row)
+      if (result.outcome==='counter' || result.outcome==='padding') setRepair({...row,repairHint:result.outcome})
       else if (result.outcome==='none') setRepair({...row,error:'No supported tag defect found. The file was left unchanged.'})
-      else setStatus(result.outcome==='fixed'?'Repaired play counter header.':'Track reloaded. No file changes.')
+      else setStatus(result.outcome==='fixed'?'Repaired MP3 tag.':'Track reloaded. No file changes.')
     })
   }
 
@@ -360,7 +367,9 @@ export function App() {
       onCancel={()=>setRepair(null)} aria-labelledby="repair-heading">
       <h2 id="repair-heading">Try fix</h2>
       <strong style={{overflowWrap:'anywhere'}}>{repair.name}</strong>
-      <div>{repair.error || 'An empty Helium2 play counter blocks some tag readers. Remove its invalid header and keep the other tags and audio in place?'}</div>
+      <div>{repair.error || (repair.repairHint==='padding'
+        ? 'Empty space or a second empty ID3 tag separates the metadata from the audio. Include this space in the main tag as padding? The audio stays in place and existing tag values are preserved.'
+        : 'An empty Helium2 play counter blocks some tag readers. Remove its invalid header and keep the other tags and audio in place?')}</div>
       {!repair.error && <small>{library.readOnly ? 'Read-only drive. Reconnect with write access to repair.' :
         'This writes directly to the MP3 without a backup. Keep the drive connected.'}</small>}
       <div className="delete-actions">
@@ -381,6 +390,8 @@ export function App() {
       cancel={()=>setDeleting(null)} confirm={removeTrack}/>}
     {healthOpen && <HealthDialog session={session} root={root} report={healthReport} setReport={setHealthReport} close={()=>setHealthOpen(false)}/>}
     {info && <FileInfoDialog info={info} close={()=>setInfo(null)}/>}
+    {!!knownRoots.length && !session && <LibraryPicker roots={knownRoots} busy={busy}
+      choose={path=>open(path!==undefined,path)} close={()=>setKnownRoots([])}/>}
     {problem && <ErrorDialog message={problem} dismiss={()=>setProblem('')}/>}
   </main>
 }

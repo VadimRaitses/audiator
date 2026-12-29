@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync } from 'node:fs'
 import type { HealthReport } from '../model'
@@ -6,6 +7,10 @@ import type { Entry } from './health'
 
 export function initHealth(db:DatabaseSync) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS health_cancelled(root TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS health_pending(root TEXT PRIMARY KEY,roots TEXT,deep INTEGER);
+    CREATE TABLE IF NOT EXISTS health_staging(root TEXT,file TEXT,stamp TEXT,bytes INTEGER,linked INTEGER,art INTEGER,PRIMARY KEY(root,file));
+    CREATE TABLE IF NOT EXISTS health_locations(identity TEXT PRIMARY KEY,root TEXT);
     CREATE TABLE IF NOT EXISTS health_cache(file TEXT PRIMARY KEY, stamp TEXT, facts TEXT, hash TEXT, fingerprint TEXT);
     CREATE TABLE IF NOT EXISTS health_members(
       root TEXT, file TEXT, stamp TEXT, bytes INTEGER, linked INTEGER, art INTEGER, problem TEXT,
@@ -48,7 +53,7 @@ export function members({db,root}:Library) {
 }
 
 // Publish the snapshot and its membership together. A cancelled scan keeps the previous report.
-export function publish(current:Library,prior:Map<string,Entry>,entries:Entry[],report:HealthReport,deep:boolean) {
+export function publish(current:Library,prior:Map<string,Entry>,entries:Entry[],report:HealthReport,deep:boolean,full=true) {
   const {db,root} = current
   const retain = new Set(entries.map(e=>e.file))
   const member = db.prepare('INSERT OR REPLACE INTO health_members VALUES (?,?,?,?,?,?,?)')
@@ -68,6 +73,50 @@ export function publish(current:Library,prior:Map<string,Entry>,entries:Entry[],
     }
     db.prepare('INSERT OR REPLACE INTO health_reports VALUES (?,?,?,?,?,?)')
       .run(root,report.updatedAt!,+deep,JSON.stringify(report.volumes),report.scannedAt!,JSON.stringify(report))
+    if (full) clearScan(current)
     db.exec('COMMIT')
   } catch (error) { db.exec('ROLLBACK'); throw error }
+}
+
+// Pending membership is separate so a partial scan never replaces the published snapshot.
+export function beginScan({db,root}:Library,roots:string[],deep:boolean) {
+  db.prepare('INSERT OR REPLACE INTO health_pending VALUES (?,?,?)').run(root,JSON.stringify(roots),+deep)
+}
+
+export function pendingScan({db,root}:Library) {
+  const row=db.prepare('SELECT roots,deep FROM health_pending WHERE root=?').get(root)
+  if (row) return {roots:JSON.parse(String(row.roots)) as string[],deep:!!row.deep}
+}
+
+export function clearScan({db,root}:Library) {
+  db.prepare('DELETE FROM health_pending WHERE root=?').run(root)
+  db.prepare('DELETE FROM health_staging WHERE root=?').run(root)
+}
+
+export function checkpoint({db,root}:Library,entries:Entry[]) {
+  if (!entries.length) return
+  const save=db.prepare('INSERT OR REPLACE INTO health_staging VALUES (?,?,?,?,?,?)')
+  db.exec('BEGIN')
+  try {
+    for (const e of entries) save.run(root,e.file,e.key,e.bytes,+e.linked,+e.folderArt)
+    db.exec('COMMIT')
+    entries.length=0
+  } catch(error) { db.exec('ROLLBACK'); throw error }
+}
+
+export function cachedEntries({db,root}:Library,roots:string[]) {
+  const entries:Entry[]=[]
+  const query=db.prepare(`SELECT c.*,s.linked,s.art FROM health_cache c
+    LEFT JOIN health_staging s ON s.root=? AND s.file=c.file AND s.stamp=c.stamp
+    WHERE c.facts IS NOT NULL AND substr(c.file,1,length(?))=?`)
+  for (const dir of roots) {
+    const prefix=dir.endsWith(path.sep) ? dir : dir+path.sep
+    for (const row of query.iterate(root,prefix,prefix)) {
+      const key=String(row.stamp)
+      entries.push({file:String(row.file),key,bytes:Number(key.split(',')[2]),linked:row.linked!==0,
+        folderArt:!!row.art,data:JSON.parse(String(row.facts)),hash:row.hash as string|undefined,
+        print:row.fingerprint as string|undefined})
+    }
+  }
+  return entries
 }

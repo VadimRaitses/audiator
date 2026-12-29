@@ -20,10 +20,15 @@ Keep credentials outside the repository. PR builds use local ad hoc signing and 
 
 ## Prepare the release PR
 
-- Use patch versions for fixes and minor versions for milestones. Reserve 1.0.0 for the public launch.
-- For the next patch run `npm version 0.3.1 --no-git-tag-version` and commit both npm files.
-- Move Unreleased entries under a unique heading such as `## 0.3.1`. Keep the Unreleased heading for the next cycle. Preview with `node desktop/release-notes.cjs v0.3.1`. Update REQUIREMENTS.md for changed behavior. Review installation instructions and known limitations.
-- Run `npm ci`, `make test` and `make rebuild`. Merge after both platform checks pass. Include all source files and workflows needed for a clean checkout.
+1. Create a feature branch and open a PR against `master`. Write short user-facing bullets under `## Release notes` in the PR description. Keep test details under `## Verification`. Merge reviewed changes after CI passes.
+2. After the last feature PR merges, open **Actions → Prepare release → Run workflow**. Choose the default branch and enter the new version without a prefix, for example `0.3.1`.
+3. Review the generated `changelog/v0.3.1` PR. It updates both npm manifests and CHANGELOG.md. Check for redundant wording, breaking changes and omissions. Make corrections on that branch. Merge after verification and tag that merged commit before merging more features.
+
+The workflow collects merged PRs targeting the default branch whose merge commits are reachable since the highest reachable stable version tag. It uses the PR title and link plus the Release notes section, falling back to Changes or just the title. Direct commits need a manual Unreleased entry. Existing version text is preserved. The workflow stops if no PRs qualify or the requested tag exists.
+
+Enable **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests** for the default workflow token. If repository policies require a separate token for PR creation or CI triggers, set the optional `RELEASE_PR_TOKEN` secret with repository Contents and Pull requests read/write access. The workflow never approves or merges a PR. If branch creation succeeded but PR creation failed, open the PR from the existing branch. The workflow does not force-push.
+
+Preview the prepared release with `node desktop/release-notes.cjs v0.3.1`. Run `make test` and `make rebuild` before publishing.
 
 ## Tag the merged commit
 
@@ -36,7 +41,7 @@ git show --stat v0.3.1
 git push origin v0.3.1
 ```
 
-The Make target creates a local annotated tag only. Push the exact tag it prints. The Linux job verifies default-branch ancestry and version consistency, then creates a draft from the tagged changelog section and GitHub-generated notes. Maintainers write the changelog and update requirements in PRs. The workflow assembles the release description without committing changes to the repository.
+The Make target creates a local annotated tag only. Push the exact tag it prints. The Linux job verifies default-branch ancestry and version consistency, then creates a draft from the tagged changelog section. Older sections without a generated PR list receive GitHub-generated notes as a fallback.
 
 Desktop validation runs after the draft exists. Approve signing after reviewing the commit. The Mac job signs Node and the app, submits to Apple, staples the ticket and checks Gatekeeper. Both platform builds must succeed before the workflow attaches downloads and checksums. A draft alone does not indicate successful builds.
 

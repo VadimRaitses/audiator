@@ -13,7 +13,7 @@
 
 - Select a local music folder or mounted USB player on macOS. Read only the top level initially.
 - Store discovered folders and expansion states in project-local `audiator.sqlite`, keyed by selected root path. Restore the tree without rescanning descendants.
-- On startup, reopen the sole saved library if accessible. If no saved library is available, show the folder chooser control without an error, including after a busy retry. Refreshes reuse the active session.
+- On startup, try saved paths in most-recently-opened order and skip unavailable folders. If none are accessible, show known paths with retry and browse actions and check for reconnection every eight seconds. Keep the normal chooser on first launch. Refreshes reuse the active session.
 - On same-tab refresh, restore the active drive, loaded tracks, selection, filters, sorting and unsaved tag fields without writing files. Keep drafts separate between library sessions.
 - Maintain a SQLite catalog of discovered tracks by root path. Offer editable artist, album and genre dropdowns from this catalog and update suggestions after saves.
 - Keep libraries separate by absolute path. The development database lives in the project root on the Mac. A different mount path identifies a separate library.
@@ -52,6 +52,7 @@
 - Provide a **?** action on hover and keyboard focus. Read file details on demand and show available audio properties, tags, size, modification time and full path in a dismissible dialog. Retain basic details for unreadable audio.
 - Open known library folders in Finder on macOS or File Explorer on Windows. Support read-only volumes and reject paths outside the library or through symbolic links.
 
+- Flag recognized MP3 tag problems beside the track title. Preview padding repairs through the badge or wrench. After confirmation, absorb only verified empty space into the primary tag, preserving all audio and metadata frames.
 - Offer **Try fix** on all track rows, including load failures. Retry unreadable files individually. Check for the known empty Helium2 counter and validate the frame layout and MPEG boundary. Require confirmation before removing the invalid header. Allow inspection on read-only drives and reject changed files.
 
 - Reveal row actions on hover or keyboard focus. Preview the filename without its MP3 or FLAC extension as a single-track title draft. Confirm deletion against the targeted row independently of checkbox selection.
@@ -76,12 +77,15 @@
 
 ### Delayed MP3 audio
 
+- Support ID3v2.3 duration frames with the file-alter flag. Preserve empty secondary ID3 tags and zero padding before audio, verifying three MP3 frames after gaps up to 64 KiB.
+
 - When a legacy or untagged file starts with unrelated bytes, verify three consecutive MPEG Layer III frames within a bounded scan before editing the footer. Preserve leading bytes and audio. This does not restore missing audio.
 - Search for the first valid frame sequence within the first 4 MiB. Reject footer edits when MPEG audio cannot be verified.
 
 ### Playback
 
 - Place Previous, Play, Stop, Next and Shuffle above the library in place of the large heading. Follow visible folder tracks in table order, starting with the single checked track if present. Advance automatically, stopping at the end. Shuffle without repeats and keep navigation independent of edit checkboxes. Show title, artist, progress, elapsed time and duration. Stop resets playback. Changing selection must stop the previous track.
+- Allow forward and backward seeking by dragging the progress thumb, clicking the timeline or using arrow keys during playback when the duration is known.
 - Stream audio on demand from registered tracks, including read-only drives.
 - Wrap manual Previous and Next at queue boundaries. Keep the current track when enabling shuffle during playback. Skip unavailable entries and show a playback error if streaming fails.
 
@@ -156,13 +160,30 @@
 - Observe external additions, removals and renames in indexed roots. Coalesce events and check directory timestamps in batches. Include newly copied subtrees. Reconcile the index on reconnect while reusing unchanged analysis. Retain manual folder sync and a full rescan.
 - Keep browsing independent from the health index. Avoid scanning unrelated folders after individual edits. Preserve separate health reports for different library paths.
 
+- Persist pending roots, acoustic settings and staged track membership separately from the last completed report. Resume interrupted scans on library selection, including two-drive comparisons. Respect deliberate cancellation.
+- Display background progress and distinguish provisional cache results from completed scans. Verify files before publishing a recovered report. Reuse fingerprints across renamed roots only with matching identity and unchanged file stamps.
+
 ### Desktop builds
 
 - Provide a macOS app with WebKit and a Windows x64 executable with WebView2. Open the UI in one desktop window and stop the bundled local service on exit. Keep the browser development command available.
 - Keep each desktop catalog in per-user application data outside build outputs. Preserve it across rebuilds. Use the host folder chooser and keep library-relative paths consistent across platforms.
 - Document host-specific build and rebuild targets in the README and Make help.
 
-## Requested next
+## Planned for v0.4 — Duplicate management
+
+- Open a duplicate group from Library health. Compare drive, path, format, bitrate, size, duration and tags side by side.
+- Play each available copy from the comparison view. Switching copies stops the previous preview. Identify disconnected or missing files.
+- Explain why the tracks matched and why a version is preferred. Show quality evidence and allow the user to choose when evidence is inconclusive.
+- Mark copies as intentional, remember that choice across scans and allow users to reverse it. Exclude intentional copies from cleanup suggestions.
+- Preview selected paths, affected playlists and estimated space recovery. Require confirmation, recheck file identities and ensure a retained copy still exists. Skip unsafe removals and report failures. Update playlists, catalog and health after successful deletions. Never delete automatically.
+
+## Planned for v0.5 — Offline catalog and multiple drives
+
+- Remember multiple USB libraries with connection status and last indexed time. Distinguish devices even when mount paths change.
+- Browse cached folders, tracks and metadata while disconnected. Label offline data and disable playback and file operations for unavailable tracks.
+- Compare two indexed collections in both directions. Show missing artists, albums and tracks separately from differences in quality or tags. Flag incomplete indexes.
+- Create, edit and reorder playlists offline in SQLite. Check references on reconnect and report missing tracks before export.
+
 
 - Gradually load the entire selected library without requiring the user to open every folder. Show the top level first and keep browsing responsive while remaining tracks appear.
 - Include newly indexed tracks in search and filters as they become available. Once indexing completes, unopened folders must also be searchable.
@@ -179,8 +200,10 @@
 
 ## Release documentation and distribution
 
+- Provide a manual release preparation workflow on the default branch. Collect merged PR titles, links and release notes since the previous stable tag. Fall back to Changes or the title. Preserve manual notes and propose the changelog and npm version changes in a separate PR for review.
+
 - Maintain user-facing changes under Unreleased. Give each release one nonempty version section in CHANGELOG.md and keep release instructions in RELEASING.md.
-- For a version tag on the default branch history, verify both npm manifests and extract only the matching changelog section. Append GitHub-generated pull request notes.
+- For a version tag on the default branch history, verify both npm manifests and extract only the matching changelog section. Append GitHub-generated notes only when a merged PR list is absent.
 - Create a draft before desktop validation so runner or signing failures leave the release description available for review.
 - Allow a maintainer to backfill a missing draft from the default branch for an existing tag without changing the tag or starting desktop builds.
 - Preserve edited draft notes on retries. Attach the Windows executable, notarized macOS ZIP and checksums only after both builds succeed. Never publish automatically or update published releases.
