@@ -1,3 +1,5 @@
+import { queueHealth, tagsChanged, watchHealth } from './health'
+import { initHealth } from './health-store'
 import { mediaTags } from './media'
 import { playlistAudio } from './playlists'
 import { audioMime, convertible } from '../formats'
@@ -21,7 +23,7 @@ export function snapshot(){
   return library ? view(library) : {}
 }
 export let library: Library | undefined
-const databasePath = path.resolve('audiator.sqlite')
+export const databasePath = path.resolve(process.env.AUDIATOR_DATA_DIR || '.', 'audiator.sqlite')
 
 export async function restoreLibrary(database = databasePath) {
   if (library) return snapshot()
@@ -53,12 +55,14 @@ export async function scan(root:string, database = databasePath) {
   
   const db = new DatabaseSync(database)
   try {
+    initHealth(db)
     const folders = loadFolders(db,root)
     const current: Library = {root,db,folders,readOnly:await isReadOnly(root),session:randomUUID(),loaded:new Set(),rows:[],other:new Map()}
     const result = await folder('',true,current)
     library?.db.close()
     playlistAudio.clear()
     library = current
+    watchHealth(current)
     return result
   } catch(error) { db.close(); throw error }
 }
@@ -69,12 +73,12 @@ async function readDirectory(root:string, relative:string, next:typeof tracks, e
   if (!await directPath(dir)) throw Error('Folder changed. Choose the drive again.')
   const entries = (await fs.readdir(dir,{withFileTypes:true})).filter(e=>
     !e.name.startsWith('.') && path.join(dir,e.name)!==backupRoot)
-  const children = new Set(entries.filter(e=>e.isDirectory()).map(e=>path.join(relative,e.name)))
-  const names = entries.filter(e=>e.isFile() && audioMime(e.name)).map(e=>path.join(relative,e.name))
+  const children = new Set(entries.filter(e=>e.isDirectory()).map(e=>path.posix.join(relative,e.name)))
+  const names = entries.filter(e=>e.isFile() && audioMime(e.name)).map(e=>path.posix.join(relative,e.name))
   for (const name of names) {
     const file = path.join(root,name)
     if (only && name!==only) continue
-    if (file.startsWith(backupRoot + '/')) continue
+    if (file.startsWith(backupRoot + path.sep)) continue
     const id = randomUUID()
     try {
       const before = await stamp(file)
@@ -127,7 +131,7 @@ export async function folder(relative:string, open:boolean, current:Library=acti
     for (const row of found) rows.push(row)
     for (const key of folders.keys()) {
       const rest = relative ? key.slice(relative.length+1) : key
-      if ((!relative || key.startsWith(relative+'/')) && !children.has(path.join(relative,rest.split('/')[0])))
+      if ((!relative || key.startsWith(relative+'/')) && !children.has(path.posix.join(relative,rest.split('/')[0])))
         folders.delete(key)
     }
     for (const key of children) if (!folders.has(key)) folders.set(key,false)
@@ -139,7 +143,10 @@ export async function folder(relative:string, open:boolean, current:Library=acti
   }
   if (!relative) tracks.clear()
   for (const [id,track] of next) tracks.set(id,track)
-  if (read) loaded.add(relative)
+  if (read) {
+    loaded.add(relative)
+    if (current===library) queueHealth(current,{directory:dir})
+  }
   return view(current,rows)
 }
 
@@ -176,6 +183,7 @@ export async function syncFolder(relative:string) {
   for (const id of tracks.keys()) if (!keep.has(id)) tracks.delete(id)
   for (const [id,track] of next) tracks.set(id,track)
   library = updated
+  queueHealth(updated,{branch:path.join(root,relative)})
   return view(updated)
 }
 
@@ -196,7 +204,7 @@ export async function findOtherFolders() {
       for (const entry of entries) {
         if (entry.name.startsWith('.') || path.join(dir,entry.name)===backupRoot) continue
         if (entry.isDirectory()) {
-          const child = path.join(relative,entry.name)
+          const child = path.posix.join(relative,entry.name)
           if (!folders.has(child)) folders.set(child,false)
           pending.push(child)
         } else if (entry.isFile() && !/\.mp3$/i.test(entry.name)) {
@@ -226,13 +234,14 @@ export async function tryFix(name:string,applyId?:string) {
   if (!row.id) {
     if (applyId!==undefined) throw Error('Track changed. Check it again.')
     const next:typeof tracks = new Map()
-    const dir = path.dirname(row.name)
+    const dir = path.posix.dirname(row.name)
     const result = await readDirectory(current.root,dir==='.'?'':dir,next,undefined,row.name)
     const fresh = result.rows[0]
     if (!fresh?.id) throw Error((fresh?.error || 'Track missing')+'. No verified repair available. Sync the folder if the file moved.')
     cacheTrack(current,fresh)
     tracks.set(fresh.id,next.get(fresh.id)!)
     current.rows[current.rows.indexOf(row)] = fresh
+    queueHealth(current,{files:[path.join(current.root,row.name)]})
     return {library:view(current),outcome:'reloaded'}
   }
   if (!/\.mp3$/i.test(name)) throw Error('Counter repair applies only to MP3s.')
@@ -245,7 +254,9 @@ export async function tryFix(name:string,applyId?:string) {
   if (applyId!==row.id) throw Error('Track changed. Check it again.')
   if (current.readOnly) throw Error('Drive is read-only.')
   await updateTag(track.file,track.before.key,{}, {...track,footerOnly:false,repairCounter:true})
+  const before = track.before.key
   track.before = await stamp(track.file)
+  tagsChanged(current,[{file:track.file,before,after:track.before.key}])
   cacheUpdates(current,[row])
   return {library:view(current),outcome:'fixed'}
 }

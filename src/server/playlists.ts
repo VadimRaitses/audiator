@@ -1,3 +1,4 @@
+import { libraryPath } from './platform'
 import { audioMime } from '../formats'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
@@ -36,7 +37,7 @@ async function resolveTracks({root,db}:Library,list:Playlist) {
     const track:Track = cached ? JSON.parse(String(cached.metadata)) : {name}
     const title = track.title || path.basename(name)
     try {
-      if (!audioMime(name) || path.relative(root,file)!==name ||
+      if (!audioMime(name) || libraryPath(root,file)!==name ||
           name.split('/').includes('..')) throw Error('Invalid path')
       const before = await stamp(file)
       const id = randomUUID()

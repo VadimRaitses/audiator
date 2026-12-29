@@ -1,6 +1,6 @@
 # Audiator
 
-Audiator is a local music library manager for macOS. Browse folders on your Mac or a mounted USB player, listen to tracks, and edit MP3 and FLAC tags in your browser.
+Audiator manages local music folders and mounted USB players. Listen to tracks and edit MP3 and FLAC tags in a [desktop window](#desktop-builds) or use the browser during development.
 
 [Getting started](#getting-started) · [Playlists](#playlists) · [MP3 conversion](#find-and-convert-non-mp3-files) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [AGPL-3.0](LICENSE)
 
@@ -14,7 +14,7 @@ The idea was to clean up the collection directly on the player’s storage, one 
 
 ## Getting started
 
-Install Node.js 24, npm and Make on macOS. From the project root, run the following commands.
+For a desktop app, see [Desktop builds](#desktop-builds). For browser development, install Node.js 24, npm and GNU Make, then run these commands from the project root.
 
 ```sh
 make install
@@ -33,6 +33,35 @@ Audiator opens in your browser. Run `make start` for subsequent sessions. Press 
 
 **Saving changes the original files in place.** Audiator keeps no backups and has no undo. If you want to experiment first, use a copy of an album.
 
+## Library health
+
+Choose **Library health** beside the selected path, then **Scan library**. This checks unopened folders too. To compare two collections, enable **Compare another drive or folder** and select a separate location. The dashboard shows volume usage and combined counts. Click a check to see the affected tracks, or the track count to see everything. The first completed scan enables automatic health updates for that library.
+
+### How new music enters the health index
+
+- **Inside Audiator**, saving tags or artwork, converting, deleting, moving and syncing tracks queues an update. A batch of edits is processed together. A verified metadata-only write keeps its acoustic fingerprint and invalidates the old file hash.
+- **In Finder or File Explorer**, copy the new album into the indexed folder. Audiator waits for a pause in filesystem notifications, then checks the affected folders and new subfolders. It also checks directory timestamps in small batches because some USB filesystems miss notifications.
+- **After reconnecting**, Audiator checks paths and file stamps against the stored index. A changed mount path or drive letter identifies a separate library. Reselect the drive if needed.
+- **If a change is missing**, use **↻ Sync** on the album or its common parent. Sync also refreshes the visible music tree, which loads independently from the health index. Use **Full rescan** to check the entire library and reuse unchanged cached analysis.
+
+The dashboard shows **Last full scan** and **Updated** separately. It displays the previous completed report during updates. When no drive is selected, open **Library health** to view the most recent saved report offline. A cancelled scan leaves that report intact.
+
+The health percentage counts tracks with no flagged issues. Checks include missing tags or artwork, generic titles, possible encoding errors, unreadable files, lossy tracks below 192 kbps and suspected duplicates. Artwork counts are per track. An album is counted by artist and album name.
+
+- **Identical bytes** compares SHA-256 hashes of same-size files. Potential recoverable space counts extra identical copies only. An intentional copy on another player may still be worth keeping.
+- **Tags + duration** compares artist and title with up to two seconds of duration difference.
+- **Acoustic** uses FFmpeg locally to compare spectral fingerprints of up to 24 seconds from tracks of similar duration. It can find renamed or re-encoded copies. Different recordings with shared passages can match, and edits may be missed.
+
+Review the paths, formats and quality before deciding what to keep. Lossless and bitrate labels are hints about the file format. The scan never deletes or modifies music. It caches results in SQLite for unchanged files. Uncheck acoustic matching for a faster first pass.
+
+## Album artwork and search
+
+Click the cover or music note beside the current player title. The preview uses a folder cover first and falls back to embedded artwork. Select a picture already in the folder, choose **Browse photos** for a local image, or edit the suggested artist and album and click **Search online**.
+
+Review the destination and click **Save cover.jpg**. Audiator fits the image within 1000 × 1000 pixels, preserving its proportions. Replacing an existing cover requires confirmation. The cover applies to the entire physical folder, including tracks with other album tags. Audio files and embedded artwork stay unchanged.
+
+Online artwork searches send your query to MusicBrainz and request images from Cover Art Archive. Click an artist or album name to open a Google search in your browser. Album queries include the artist when available. Hover over a folder and click the disc icon to search Google for the shared artist’s discography. If loaded tracks have mixed or missing artists, check the tooltip for the search terms. These searches are optional and do not upload your music.
+
 ## Make commands
 
 | Command | Purpose | npm equivalent |
@@ -40,7 +69,14 @@ Audiator opens in your browser. Run `make start` for subsequent sessions. Press 
 | `make` or `make help` | List available commands. | — |
 | `make install` | Reinstall dependencies from the lockfile, replacing `node_modules/`. | `npm ci` |
 | `make start` | Start the local server and open the app in your browser. | `npm start` |
-| `make app` | Build `dist/Audiator.app` for macOS. | — |
+| `make build` | Bundle the React UI only. | `npm run build` |
+| `make desktop` | Build the desktop app for the current host. | — |
+| `make rebuild` | Rebuild the desktop app with fresh generated assets. | — |
+| `make mac` or `make app` | Build `dist/Audiator.app` on macOS. | — |
+| `make rebuild-mac` | Clean UI assets and rebuild the Mac bundle. | — |
+| `make windows` | Build `dist/windows/Audiator.exe` on Windows x64. | — |
+| `make rebuild-windows` | Clean UI and Windows build outputs, then republish. | — |
+| `make release-tag` | Create a local annotated version tag after merging. See [Releasing](RELEASING.md) and [Changelog](CHANGELOG.md). | — |
 | `make test` | Run the Node.js test suite. | `npm test` |
 
 Install FFmpeg to include the bulk-edit integration test. It generates temporary MP3s and skips automatically if FFmpeg is unavailable.
@@ -76,6 +112,8 @@ Check the tracks you want to update, or use the table header checkbox for all vi
 
 ## Track shortcuts
 
+Hover over a track or focus its row actions and choose **?** for file size, bitrate, sample rate, duration, tags and the full path. Press **Escape** or **OK** to close. Hover over a folder in the tree and click the open-folder icon to open it in Finder. The Windows action uses File Explorer.
+
 Choose the wrench (**Try fix**) to check one MP3 or retry a failed load. For a verified empty Helium2 play counter, **Repair tag** removes the malformed header in place without a backup. Cancel leaves the file untouched. This cannot recover missing audio or repair arbitrary tag damage.
 
 Hover over a row or focus it with the keyboard to reveal two buttons on the right. **Use filename as title** selects that track and fills the title editor without the MP3 extension. Review the changes before saving. **Delete track** opens a permanent deletion confirmation for that row, regardless of which tracks are checked.
@@ -100,7 +138,7 @@ Open **Playlists** to play a list, change track order with the arrows, rename th
 
 **Import M3U** reads UTF-8 M3U or M3U8 files with paths relative to the selected library root. Sync the library first to load all tracks. Review skipped entries before importing.
 
-**Download M3U** saves a UTF-8 playlist. Put the downloaded file at the root of the selected music folder so its relative paths resolve. Shanling M0 Pura import compatibility has not been verified.
+**Download M3U** saves a UTF-8 playlist. Put the downloaded file at the root of the selected music folder so its relative paths resolve. For **M0 Pura** import, create `_explaylist_data` at the microSD card root and put the `.m3u` there. For paths relative to this folder, change the leading `./` to `../` when music is organized from the card root. Run **Import Playlist** on the player. If tracks are missing, compare paths with a playlist exported by the player. Device path handling remains unverified.
 
 ## Organize by album
 
@@ -132,9 +170,33 @@ Run `make start` after changes. It bundles the React interface with esbuild and 
 
 See the [architecture map](ARCHITECTURE.md), [functional requirements](REQUIREMENTS.md) and [project decisions](DECISIONS.md).
 
-## Optional macOS build
+## Desktop builds
 
-With Xcode Command Line Tools installed, run `make app` to build `dist/Audiator.app` locally. The bundle includes your local Node runtime and uses an ad hoc signature. For development, use `make start`.
+Both desktop shells display the React UI inside their own window. They start a bundled Node service on a random loopback port and stop it on exit. No browser tab or separate Node installation is needed to run a packaged app. FFmpeg and FFprobe remain optional external tools for conversion and fallback playback.
+
+### macOS
+
+Install Node.js 24 with npm and Xcode Command Line Tools. Run `make install` once, then `make mac`. Double-click `dist/Audiator.app` or run `open dist/Audiator.app`. After source changes, quit Audiator and run `make rebuild-mac`.
+
+The launcher uses system WebKit. Build with Node for the same architecture as your Mac. The local build is ad hoc signed and has not been notarized for public distribution.
+
+### Windows x64
+
+Install x64 Node.js 24, npm, GNU Make, the .NET 8 SDK and PowerShell on Windows. Run `make install`, then `make windows`. Double-click `dist/windows/Audiator.exe`. The executable requires the Microsoft Edge WebView2 Runtime. It extracts the bundled service to a temporary folder on launch. Use `make rebuild-windows` after changes.
+
+Without Make, run `npm ci`, `npm run build` and `.\windows\build.ps1 -Rebuild` in PowerShell. The first build needs network access for npm and NuGet packages.
+
+To build from a Mac using GitHub, push the [Windows workflow](.github/workflows/windows.yml) to the default branch. Under **Actions**, select **Build Windows desktop**, choose **Run workflow**, and download the **Audiator-Windows-x64** artifact after a successful run. This workflow does not publish a release.
+
+### Desktop library data
+
+Desktop builds keep the SQLite library outside the application. Rebuilding preserves it.
+
+- macOS uses `~/Library/Application Support/Audiator/audiator.sqlite`.
+- Windows uses `%LOCALAPPDATA%\Audiator\audiator.sqlite`.
+- Browser development uses `audiator.sqlite` in the project root.
+
+The desktop app starts with a separate library. To reuse a development catalog on the same machine, close both versions and copy the project database to the desktop location before selecting a library. Create the destination folder if necessary. Keep any existing destination database safe and avoid overwriting it.
 
 ## License
 

@@ -29,3 +29,14 @@ test('startup opens only a single available root and refresh reuses the session'
   assert.deepEqual(first.loaded,[''])
   assert.equal((await restoreLibrary(dbPath)).session,first.session)
 })
+
+test('browser restore accepts a disconnected library after a busy response',async t=>{
+  const {api} = require('../src/ui/api')
+  const replies = [{busy:true},null]
+  const original = global.document
+  global.document = {querySelector:()=>({content:'test'})}
+  t.after(()=>{ if (original===undefined) delete global.document; else global.document=original })
+  t.mock.method(global,'fetch',async()=>({ok:true,json:async()=>replies.shift()}))
+  assert.equal(await api.restore(),null)
+  assert.equal(replies.length,0)
+})

@@ -1,10 +1,10 @@
 {
   "name": "audiator",
-  "version": "1.0.0",
+  "version": "0.3.0",
   "description": "Local MP3 library manager and player for macOS and mounted USB drives",
   "main": "src/server/main.ts",
   "scripts": {
-    "build": "esbuild src/ui/main.tsx --bundle --outfile=build/app.js && cp src/ui/index.html src/ui/app.css build/",
+    "build": "esbuild src/ui/main.tsx --bundle --outfile=build/app.js && node desktop/copy-ui.cjs",
     "start": "npm run build && tsx src/server/main.ts",
     "check": "tsc --noEmit",
     "test": "npm run check && node --import tsx --test test/*.test.js"

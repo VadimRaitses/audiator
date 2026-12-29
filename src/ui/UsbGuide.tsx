@@ -19,6 +19,13 @@ function Command({text}:{text:string}) {
 
 export function UsbGuide() {
   const [device,setDevice] = useState('')
+  if (typeof navigator!=='undefined' && /Windows/.test(navigator.userAgent)) return <article className="usb">
+    <h1>USB management</h1>
+    <p>In File Explorer, check the drive letter and confirm your music folder is accessible.
+      If you cannot save, check the SD adapter’s LOCK switch and your folder permissions.</p>
+    <p>Finish all writes before safely ejecting. After reconnecting, use Choose folder or USB drive
+      if the drive letter changed. Choosing again clears unsaved drafts.</p>
+  </article>
   const valid = /^disk\d+(s\d+)*$/.test(device)
   const path = '/dev/'+(valid ? device : 'disk7')
   return <article className="usb">

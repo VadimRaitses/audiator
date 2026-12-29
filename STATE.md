@@ -4,6 +4,11 @@ Snapshot for 2026-12-28. See [requirements](REQUIREMENTS.md) for detailed behavi
 
 ## Working features
 
+- Open Library health beside the volume path to compare one or two collections. After an initial scan, the SQLite dashboard updates as files change. Use Sync for missed USB events or to refresh the separate music tree. Saved reports remain available offline.
+- Preview and save folder artwork from the player. Search Google using artist and album links or the folder discography icon.
+
+- Inspect technical details from the track row and open folders in the system file manager.
+
 - **Try fix** retries individual unreadable tracks and offers confirmed repair of the empty Helium2 counter. Other corruption remains unsupported.
 
 - Browse local folders and USB volumes, restore library state, sync branches, search and filter loaded tracks.
@@ -20,10 +25,10 @@ Load the top level first, then index remaining folders gradually. Keep browsing 
 
 - Decide whether to refresh automatically on reconnect and whether indexing needs folder prioritization, progress, pause or cancellation.
 - Verify exported paths and encoding against a Shanling M0 Pura playlist and test import on the player. Automatic device sync remains unimplemented.
-- Defer standalone distribution. The optional local macOS build remains available through `make app`.
+- The macOS desktop app builds and passes local signature verification. Verify interactive launch, Windows publishing and device access before distribution. See the manual Windows workflow in `.github/workflows/windows.yml`.
 
 ## Verification
 
-Run `make test` for type checks and automated tests, then `make start` for interactive checks. Use disposable audio files for write tests. All 50 tests passed, including FFprobe verification of 320 kbps MP3 output. Both affected KINO albums loaded successfully in a read-only check. A read-only check recovered the tags on Sweet Leaf. Browser interaction and device import still need manual verification.
+Run `make test` for type checks and automated tests, then `make start` for interactive checks. Use disposable audio files for write tests. All 67 tests passed, including FFprobe verification of 320 kbps MP3 output. Both affected KINO albums loaded successfully in a read-only check. A read-only check recovered the tags on Sweet Leaf. Browser interaction, live online artwork search, device import and real-library fingerprint accuracy still need manual verification.
 
 Update this snapshot when priorities, verification results or outstanding limitations change.

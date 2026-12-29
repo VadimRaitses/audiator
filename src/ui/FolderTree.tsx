@@ -1,4 +1,16 @@
 import { compare, type TreeNode } from './browse'
+import { googleSearch } from './MusicLink'
+
+function discographyArtist(node:TreeNode) {
+  let artist = ''
+  for (const track of node.items) {
+    const name = track.artist?.trim().normalize()
+    if (!name) continue
+    if (artist && artist.toLowerCase() !== name.toLowerCase()) return node.label
+    artist ||= name
+  }
+  return artist && !/^various artists$/i.test(artist) ? artist : node.label
+}
 
 interface Props {
   root: TreeNode
@@ -8,6 +20,7 @@ interface Props {
   updatedFolders: string[]
   loaded: string[]
   branch: string[]
+  openFolder:(relative:string)=>void
   convert?:(relative:string)=>void
   organize?: (relative:string)=>void
   sync: (path:string) => void
@@ -15,7 +28,8 @@ interface Props {
   toggle: (path:string, open:boolean, keys?:string[]) => void
 }
 
-export function FolderTree({root,loaded,branch,sync,organize,convert,select,toggle,updatedFolders,otherFolders=[],findOther,showOther}:Props) {
+export function FolderTree({root,loaded,branch,sync,organize,convert,openFolder,select,toggle,updatedFolders,otherFolders=[],findOther,showOther}:Props) {
+  const manager = typeof navigator!=='undefined' && /Windows/.test(navigator.userAgent) ? 'File Explorer' : 'Finder'
   const counts = new Map(otherFolders.map(([dir,total,audio])=>[dir,{total,audio}]))
   const nestedFiles = new Map<string,string>()
   for (const [dir,,audio] of otherFolders) {
@@ -37,6 +51,7 @@ export function FolderTree({root,loaded,branch,sync,organize,convert,select,togg
   }
   function render(node:TreeNode, keys:string[]):React.ReactNode {
     const {relative, open, label} = node
+    const query = relative ? discographyArtist(node)+' discography' : ''
     const active = keys.every((key,i) => branch[i] === key)
     const unloaded = relative && !loaded.includes(relative)
     const children = () => [...node.children]
@@ -67,6 +82,20 @@ export function FolderTree({root,loaded,branch,sync,organize,convert,select,togg
         {extra && <button className="file-count" onClick={()=>showOther(relative || '')}
           title={extra.total+' non-MP3 files · '+extra.audio+' audio candidates. Review and convert'}
           aria-label={'Review non-MP3 files in '+(relative || 'library root')}>{extra.total}</button>}
+        {query && <a className="sync-folder discography" href={googleSearch(query)}
+          target="_blank" rel="noopener noreferrer" title={'Search Google for '+query}
+          aria-label={'Search Google for '+query}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2.5"/>
+            <path d="M5.5 11A7 7 0 0 1 11 5.5M18.5 13a7 7 0 0 1-5.5 5.5"/>
+          </svg>
+        </a>}
+        {loaded.length>0 && <button className="sync-folder open-folder" title={'Open in '+manager}
+          aria-label={'Open '+(relative || 'library root')+' in '+manager} onClick={()=>openFolder(relative || '')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 19V5h7l2 3h9v3M3 19l3-8h16l-3 8H3Z"/>
+          </svg>
+        </button>}
         {convert && <button className="sync-folder folder-mp3" title="Convert folder and subfolders to 320 kbps MP3"
           aria-label={'Convert to MP3 in '+(relative || 'library root')} onClick={()=>convert(relative || '')}>MP3</button>}
         {organize && loaded.includes(relative || '') &&
@@ -83,7 +112,7 @@ export function FolderTree({root,loaded,branch,sync,organize,convert,select,togg
     <div className="folder-heading"><strong>Folders</strong>
       {loaded.length>0 && <button onClick={findOther} title="Check filenames across the library">Find non-MP3</button>}
     </div>
-    <small>Hover for MP3 conversion, ⊞ Organize by album or ↻ Sync.</small>
+    <small>Hover for discography, MP3 conversion, ⊞ Organize by album or ↻ Sync.</small>
     {counts.size>0 && <small>Click a count to review files. <b className="audio-key">Amber</b> includes convertible audio. <b className="other-key">Purple</b> means other files.</small>}
     {updated.size > 0 && <small>✓ Updated here · ● Updated in a subfolder</small>}
     <div id="tree">{render(root,[])}</div>

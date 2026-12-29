@@ -9,3 +9,12 @@ build/
 *.MP3
 .env
 .env.*
+
+windows/bin/
+windows/obj/
+
+/ROADMAP.MD
+
+/_explaylist_data/
+*.p12
+*.p8

@@ -13,7 +13,7 @@
 
 - Select a local music folder or mounted USB player on macOS. Read only the top level initially.
 - Store discovered folders and expansion states in project-local `audiator.sqlite`, keyed by selected root path. Restore the tree without rescanning descendants.
-- On startup, reopen the sole saved library if accessible. Otherwise keep manual selection available. Refreshes reuse the active session.
+- On startup, reopen the sole saved library if accessible. If no saved library is available, show the folder chooser control without an error, including after a busy retry. Refreshes reuse the active session.
 - On same-tab refresh, restore the active drive, loaded tracks, selection, filters, sorting and unsaved tag fields without writing files. Keep drafts separate between library sessions.
 - Maintain a SQLite catalog of discovered tracks by root path. Offer editable artist, album and genre dropdowns from this catalog and update suggestions after saves.
 - Keep libraries separate by absolute path. The development database lives in the project root on the Mac. A different mount path identifies a separate library.
@@ -48,6 +48,9 @@
 - Report saved, unchanged and failed counts. Keep failed tracks selected for correction. Report catalog failures separately from file write failures.
 
 ### Track shortcuts
+
+- Provide a **?** action on hover and keyboard focus. Read file details on demand and show available audio properties, tags, size, modification time and full path in a dismissible dialog. Retain basic details for unreadable audio.
+- Open known library folders in Finder on macOS or File Explorer on Windows. Support read-only volumes and reject paths outside the library or through symbolic links.
 
 - Offer **Try fix** on all track rows, including load failures. Retry unreadable files individually. Check for the known empty Helium2 counter and validate the frame layout and MPEG boundary. Require confirmation before removing the invalid header. Allow inspection on read-only drives and reject changed files.
 
@@ -132,6 +135,33 @@
 - Present **Music library**, **Playlists** and **USB management** as separate tabs. Keep theme selection available across tabs.
 - Serve the interface locally. Validate the request origin and token for operations, reject stale library sessions and prevent overlapping mutations.
 
+### Album artwork and music links
+
+- Show a clickable player thumbnail in the library and playlists. Prefer recognized folder artwork and use embedded pictures as a fallback.
+- Preview local JPEG, PNG and WebP photos, album-folder images or optional MusicBrainz and Cover Art Archive results. Show the destination before writing. Save a proportional JPEG up to 1000 pixels per side as `cover.jpg` beside the track. Confirm replacement, reject stale previews and protect read-only volumes. Never edit audio for this action.
+- Offer a discography search on folder hover or keyboard focus. Use the shared known artist or fall back to the folder name. Only open Google on activation.
+- Link artist and album names to Google from track lists, playback, file information and health results. Include the artist in album searches when known. Leave Audiator open.
+
+### Library health
+
+- Put **Library health** after the selected volume path. Scan all folders on demand, support cancellation and optionally compare a second non-overlapping root. Show used and total space per volume and combined artist, album and track counts.
+- Calculate the percentage of scanned tracks without flags. Filter the results immediately by missing artist, album, genre or artwork, generic or absent title, likely text corruption, unreadable tracks, low bitrate, duplicate candidates or recoverable space.
+- Check for identical content using streamed SHA-256, compare normalized artist and non-generic title within two seconds of duration, and optionally compare local audio fingerprints from FFmpeg. Cache results against file identity in SQLite.
+- Group candidates with paths, evidence, quality and review recommendations. Estimate recoverable bytes from extra exact copies only. Never delete or alter music during scans.
+
+### Incremental health indexing
+
+- Enable maintenance after the first completed health scan. Persist the complete report and its file membership in SQLite per selected library, including comparison paths, scan settings, last full scan and latest update times. Keep the last published snapshot available offline and during interrupted updates.
+- Batch verified tag edits, invalidate stale byte hashes, retain acoustic fingerprints for metadata-only changes and recompute scores and duplicate groups. Update affected entries after repairs, artwork changes, album moves, conversion, deletion and folder sync.
+- Observe external additions, removals and renames in indexed roots. Coalesce events and check directory timestamps in batches. Include newly copied subtrees. Reconcile the index on reconnect while reusing unchanged analysis. Retain manual folder sync and a full rescan.
+- Keep browsing independent from the health index. Avoid scanning unrelated folders after individual edits. Preserve separate health reports for different library paths.
+
+### Desktop builds
+
+- Provide a macOS app with WebKit and a Windows x64 executable with WebView2. Open the UI in one desktop window and stop the bundled local service on exit. Keep the browser development command available.
+- Keep each desktop catalog in per-user application data outside build outputs. Preserve it across rebuilds. Use the host folder chooser and keep library-relative paths consistent across platforms.
+- Document host-specific build and rebuild targets in the README and Make help.
+
 ## Requested next
 
 - Gradually load the entire selected library without requiring the user to open every folder. Show the top level first and keep browsing responsive while remaining tracks appear.
@@ -139,10 +169,10 @@
 
 ## Proposed for discussion
 
-- Automatically refresh new, modified or removed tracks on reconnect.
+- Consider refreshing the visible music tree automatically on reconnect in addition to the health index.
 - Prioritize the folder being viewed. Show indexing progress and allow pause and cancellation.
 
 ## Deferred
 
 - Verify Shanling M0 Pura import paths against a playlist exported by the device.
-- Resume work on distributing a standalone macOS executable after core development. An optional local app build already exists.
+- Verify Windows builds and both desktop interfaces on their target systems before public distribution.

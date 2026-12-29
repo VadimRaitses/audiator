@@ -1,4 +1,4 @@
-import type { PlaylistAction, PlaylistResult } from '../model'
+import type { HealthProgress, Artwork, FileInfo, PlaylistAction, PlaylistResult } from '../model'
 import type { LibraryView, SaveResult, Patch, Suggestions, AlbumPlan, AlbumMove, OtherFile, ConversionResult } from '../model'
 
 async function post<T>(action:string, body:object = {}):Promise<T> {
@@ -9,6 +9,10 @@ async function post<T>(action:string, body:object = {}):Promise<T> {
     })
     if (!response.ok) throw Error('Server unavailable. Refresh the page.')
     const data = await response.json()
+    if (data === null) {
+      if (action === 'restore') return data
+      throw Error('No response data. Check the drive connection and retry.')
+    }
     if (action === 'restore' && data.busy) {
       await new Promise(resolve => setTimeout(resolve,300))
       continue
@@ -19,6 +23,14 @@ async function post<T>(action:string, body:object = {}):Promise<T> {
 }
 
 export const api = {
+  savedHealth:(session:string,known?:number)=>post<HealthProgress>('health',{session,action:'latest',known}),
+  health:(session:string,action:'start'|'status'|'cancel',deep=false,compare=false)=>
+    post<HealthProgress>('health',{session,action,deep,compare}),
+  artwork:(session:string,id:string)=>post<Artwork>('artwork',{session,id}),
+  saveCover:(session:string,id:string,version:string|null,jpeg:string)=>post<{saved:boolean}>('save-cover',{session,id,version,jpeg}),
+  searchCovers:(session:string,query:string)=>post<{id:string,title:string,artist?:string,year?:string}[]>('cover-search',{session,query}),
+  info:(session:string,name:string)=>post<FileInfo>('info',{session,name}),
+  openFolder:(session:string,relative:string)=>post<{opened:boolean}>('open-folder',{session,relative}),
   repair:(session:string,name:string,applyId?:string)=>
     post<{library:LibraryView,outcome:'counter'|'none'|'fixed'|'reloaded'}>('repair',{session,name,applyId}),
   playlist: (session:string,action:PlaylistAction)=>post<PlaylistResult>('playlist',{session,action}),

@@ -9,8 +9,8 @@ import type { Patch } from '../model'
 import { edit, tagLength, decoderView, emptyHeliumCounter } from './tags'
 import { message, stamp } from './state'
 
-export async function readMetadata(path:string) {
-  const options = {skipCovers:true,id3v23Separator:''}
+export async function readMetadata(path:string,skipCovers=true) {
+  const options = {skipCovers,id3v23Separator:''}
   try {
     return await parseFile(path,options)
   } catch (error) {
