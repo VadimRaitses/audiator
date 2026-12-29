@@ -45,7 +45,9 @@ test('player shows selected title, controls and progress without preloading',()=
   assert.match(html,/▶ Play/)
   assert.match(html,/■ Stop/)
   assert.match(html,/Playback progress/)
-  assert.doesNotMatch(html,/src=/)
+  assert.doesNotMatch(html,/<audio[^>]*src=/)
+  assert.match(html,/Album artwork/)
+  assert.match(html,/google.com\/search\?q=Sevendust/)
 })
 
 test('folder playback starts at the first playable track or selected track',()=>{

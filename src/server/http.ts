@@ -1,3 +1,8 @@
+import { health, latestHealth } from './health'
+import { artwork, picture, saveCover } from './artwork'
+import { searchCovers, onlinePicture } from './cover-search'
+import { chooseFolder } from './platform'
+import { fileInfo, openFolder } from './file-info'
 import { managePlaylist } from './playlists'
 import { planAlbums, moveAlbums } from './organize'
 import { listOther, convertFile } from './convert'
@@ -31,6 +36,18 @@ export function start() {
     }
     if ((req.method === 'GET' || req.method === 'HEAD') && req.url?.startsWith('/audio/'))
       return streamAudio(req,res,req.url.slice('/audio/'.length))
+    if (req.method==='GET' && req.url?.startsWith('/cover/')) {
+      try {
+        const url = new URL(req.url,'http://'+host)
+        const id = url.pathname.slice(7)
+        const image = url.searchParams.has('online') ? await onlinePicture(id) :
+          await picture(id,url.searchParams.get('image') ?? undefined)
+        res.setHeader('Content-Type',image.type)
+        res.setHeader('X-Content-Type-Options','nosniff')
+        res.setHeader('Cross-Origin-Resource-Policy','same-origin')
+        return res.end(image.bytes)
+      } catch { return res.writeHead(404).end() }
+    }
     if (req.method !== 'POST' || req.headers['x-token'] !== token || req.headers.origin !== 'http://' + host)
       return res.writeHead(403).end()
     res.setHeader('Content-Type','application/json')
@@ -39,13 +56,21 @@ export function start() {
     try {
       let body = ''
       for await (const chunk of req.setEncoding('utf8')) body += chunk
-      if (!['/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
+      if (!['/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
       const data = JSON.parse(body || '{}')
+      if (req.url === '/health' && data.action==='latest' && (!library || data.session===library.session))
+        return res.end(JSON.stringify(latestHealth(data.known)))
       if (req.url === '/restore') return res.end(JSON.stringify(await restoreLibrary()))
       if (req.url !== '/scan' && (!library || data.session !== library.session))
         throw Error('Library changed. Choose the folder again.')
       const result = req.url === '/scan'
-        ? await scan((await run('osascript',['-e','POSIX path of (choose folder with prompt "Choose a music folder or mounted player")'])).stdout.trimEnd())
+        ? await scan(await chooseFolder())
+        : req.url === '/health' ? await health(data.action,data.deep,data.compare)
+        : req.url === '/artwork' ? await artwork(data.id)
+        : req.url === '/save-cover' ? await saveCover(data.id,data.version,data.jpeg)
+        : req.url === '/cover-search' ? await searchCovers(data.query)
+        : req.url === '/info' ? await fileInfo(data.name)
+        : req.url === '/open-folder' ? await openFolder(data.relative)
         : req.url === '/repair' ? await tryFix(data.name,data.applyId)
         : req.url === '/playlist' ? await managePlaylist(library!,data.action)
         : req.url === '/folder' ? await folder(data.relative, data.open)
@@ -60,9 +85,14 @@ export function start() {
       res.end(JSON.stringify(result))
     } catch (e) { res.end(JSON.stringify({error:message(e).includes('-128')?'Folder selection cancelled':message(e)})) }
     finally { busy = false }
-  }).listen(0,'127.0.0.1',()=>{
+  })
+  return server.listen(0,'127.0.0.1',()=>{
     host = '127.0.0.1:' + (server.address() as AddressInfo).port
     console.log('http://' + host)
-    run('open',['http://' + host]).catch(()=>{})
+    if (process.env.AUDIATOR_DESKTOP!=='1') {
+      const url = 'http://' + host
+      if (process.platform==='win32') void run('explorer.exe',[url]).catch(()=>{})
+      else void run('open',[url]).catch(()=>{})
+    }
   })
 }

@@ -2,6 +2,10 @@
 
 Audiator runs a React interface and a local Node.js server on macOS. Run `make start` to bundle the UI and launch the server. The browser sends requests to the server, which owns filesystem access and SQLite.
 
+## Desktop entry points
+
+`mac/main.m` hosts WebKit and `windows/Program.cs` hosts WebView2. Each launcher starts its bundled Node service with `AUDIATOR_DESKTOP=1` and a per-user `AUDIATOR_DATA_DIR`. The service prints its loopback URL to stdout. The launcher loads it in the embedded view. `desktop/stage.cjs` prepares shared runtime assets and `src/server/platform.ts` handles platform-specific folder selection and file moves.
+
 ## Where to make changes
 
 | Area | Entry points and responsibilities |
@@ -14,6 +18,12 @@ Audiator runs a React interface and a local Node.js server on macOS. Run `make s
 | Playback | `Player.tsx` and `queue.ts` control playback order. `src/server/audio.ts` streams registered audio. `src/formats.ts` maps file types. `src/server/media.ts` provides metadata and FFmpeg fallback playback. |
 | Playlists | `Playlists.tsx` handles the picker, editor and M3U download. `import-playlist.ts` resolves loaded tracks for import. `src/server/playlists.ts` stores ordered paths and resolves them for playback. |
 | File operations | Server modules `organize.ts`, `delete-track.ts` and `convert.ts` handle moves, deletion and FFmpeg conversion. `volume.ts` checks mount status. |
+
+## Artwork and health
+
+- `ArtworkDialog.tsx` prepares JPEG previews in the UI. `artwork.ts` resolves the destination from a registered track. `cover-search.ts` limits cover requests to MusicBrainz results and archive hosts.
+- `HealthDialog.tsx` polls the cancellable job in `health.ts`. It traverses roots separately from the active folder tree. `health-watch.ts` coalesces external changes and checks for reconnects. Audiator writes enqueue scoped updates through `queueHealth` and `tagsChanged`. `health-store.ts` publishes the report and membership together in `health_reports` and `health_members`. The SQLite `health_cache` table stores per-file facts, hashes and sampled fingerprints. `fingerprint.ts` uses local FFmpeg audio spectra.
+- `MusicLink.tsx` builds user-initiated artist and album searches. Desktop shells send Google search links to the system browser.
 
 ## Data lifetime
 

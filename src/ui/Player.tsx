@@ -1,3 +1,5 @@
+import { MusicLink } from './MusicLink'
+import { ArtworkDialog } from './ArtworkDialog'
 import { adjacent, shuffled } from './queue'
 import { useEffect, useRef, useState } from 'react'
 import type { Track } from '../model'
@@ -7,12 +9,15 @@ function clock(seconds:number) {
 }
 
 interface Props {
+  session:string
   rows:Track[]
   startId?:string
   report:(message:string)=>void
 }
 
-export function Player({rows,startId,report}:Props) {
+export function Player({session,rows,startId,report}:Props) {
+  const [album,setAlbum] = useState<Track>()
+  const [revision,setRevision] = useState(0)
   const ids = rows.flatMap(row=>row.id ? [row.id] : [])
   const [current,setCurrent] = useState(startId)
   const [shuffle,setShuffle] = useState<string[] | null>(null)
@@ -116,10 +121,21 @@ export function Player({rows,startId,report}:Props) {
         setPlaying(false)
         report('Cannot play this track. Check the drive connection. If files moved, use ↻ on their shared parent folder.')
       }}/>
-    <div className="now-playing">
+    <div className="player-album">
+      {track?.id && <button className="art-button" title="Album artwork" aria-label="Album artwork" onClick={()=>setAlbum(track)}>
+        <span aria-hidden="true">♫</span>
+        <img key={track.id+':'+revision} src={'/cover/'+track.id+'?v='+revision} alt="" onError={e=>e.currentTarget.hidden=true}/>
+      </button>}
+      <div className="now-playing">
       <strong>{track?.title || 'Open a folder to play music'}</strong>
-      {track?.artist && <small>{track.artist}</small>}
+      <small><MusicLink artist={track?.artist}/>{track?.artist && track.album && ' · '}
+        {track?.album && <MusicLink artist={track.artist} album={track.album}/>}</small>
     </div>
+    </div>
+    {album && <ArtworkDialog session={session} track={album} close={saved=>{
+      setAlbum(undefined)
+      if (saved) setRevision(value=>value+1)
+    }}/>}
     <div className="transport">
       <button aria-label="Previous track" title="Previous track" disabled={ids.length<2} onClick={()=>advance(-1)}>⏮</button>
       <button disabled={!track || playing} onClick={()=>play(id)}>▶ Play</button>

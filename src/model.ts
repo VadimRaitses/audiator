@@ -72,3 +72,71 @@ export interface PlaylistResult {
   id?:string
   rows?:Track[]
 }
+
+export interface FileInfo {
+  path:string
+  size:number
+  modified:number
+  title?:string
+  artist?:string
+  album?:string
+  genre?:string
+  year?:number
+  track?:number
+  container?:string
+  codec?:string
+  bitrate?:number
+  sampleRate?:number
+  bits?:number
+  channels?:number
+  duration?:number
+  tags?:string
+  warning?:string
+}
+
+export interface Artwork {
+  folder:string
+  images:string[]
+  cover?:string
+  version:string|null
+  readOnly:boolean
+}
+
+export type HealthIssue = 'artist'|'album'|'genre'|'generic'|'encoding'|'duplicate'|'low'|'art'|'space'|'unreadable'
+export interface HealthRow {
+  path:string
+  title:string
+  artist?:string
+  album?:string
+  genre?:string
+  duration?:number
+  bitrate?:number
+  lossless?:boolean
+  bytes:number
+  issues:HealthIssue[]
+  matches:string[]
+  group?:number
+  recommendation?:string
+  error?:string
+}
+export interface HealthReport {
+  scannedAt?:number
+  updatedAt?:number
+  acoustic?:boolean
+  volumes:{root:string,total:number,free:number}[]
+  rows:HealthRow[]
+  albums:number
+  artists:number
+  score:number|null
+  recoverable:number
+  warnings:string[]
+}
+export interface HealthProgress {
+  updating?:boolean
+  notice?:string
+  phase:string
+  done:number
+  total:number
+  report?:HealthReport
+  error?:string
+}

@@ -1,14 +1,13 @@
+import { queueHealth } from './health'
 import { updatePlaylistPath } from './playlists'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { moveExclusive } from './platform'
 import type { AlbumMove, AlbumPlan } from '../model'
 import { active, syncFolder } from './library'
 import { directPath, message, stamp, tracks } from './state'
 import { isReadOnly } from './volume'
 
-const run = promisify(execFile)
 const fold = (text:string)=>text.normalize('NFC').toLowerCase()
 
 function albumName(value:string) {
@@ -39,7 +38,7 @@ export async function planAlbums(relative:string):Promise<AlbumPlan> {
   const planned = new Set<string>()
   const plan:AlbumPlan = {relative,moves:[],skipped:[]}
   for (const row of rows) {
-    if (path.dirname(row.name)!==(relative || '.')) continue
+    if (path.posix.dirname(row.name)!==(relative || '.')) continue
     const skip = (reason:string)=>plan.skipped.push({name:row.name,reason})
     if (!row.id || !tracks.has(row.id)) { skip('Unreadable track'); continue }
     if (!row.album?.trim()) { skip('No album tag'); continue }
@@ -52,7 +51,7 @@ export async function planAlbums(relative:string):Promise<AlbumPlan> {
     const name = names.get(key) ?? label
     names.set(key,name)
     const folder = path.join(dir,name)
-    const destination = path.join(relative,name,path.basename(row.name))
+    const destination = path.posix.join(relative,name,path.posix.basename(row.name))
     try {
       if (await exists(folder)) await directory(folder)
       if (planned.has(fold(destination)) || await exists(path.join(root,destination))) {
@@ -91,10 +90,10 @@ export async function moveAlbums(relative:string, requested:AlbumMove[]) {
       if (!await exists(parent)) await fs.mkdir(parent)
       if ((await directory(parent)).dev!==sourceDir.dev) throw Error('Destination is on another volume.')
       if (await exists(target)) throw Error('Destination already exists.')
-      // macOS mv -n refuses to replace a file that appears after the preview.
-      await run('/bin/mv',['-n',track.file,target])
+      await moveExclusive(track.file,target)
       if (await exists(track.file) || !await exists(target)) throw Error('Move was skipped.')
       moved++
+      queueHealth(active(),{files:[track.file,target]})
       updatePlaylistPath(active(),move.source,move.destination)
     } catch (error) { errors.push(move.source+' — '+message(error)) }
   }

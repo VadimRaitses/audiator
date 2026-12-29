@@ -1,3 +1,5 @@
+import { queueHealth } from './health'
+import { libraryPath, moveExclusive } from './platform'
 import { updatePlaylistPath } from './playlists'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -24,7 +26,7 @@ export async function listOther(relative:string,scope:'inventory'|'folder'|'sele
   if (scope==='selected') {
     for (const id of ids) {
       const track = tracks.get(id)
-      if (!track || !track.file.startsWith(base+path.sep)) throw Error('Selection changed. Reload the folder.')
+      if (!track || !track.file.startsWith(base.endsWith(path.sep) ? base : base+path.sep)) throw Error('Selection changed. Reload the folder.')
       if (!convertible(track.name)) continue
       selected.set(track.file,track.before.key)
       pending.add(path.dirname(track.file))
@@ -41,7 +43,7 @@ export async function listOther(relative:string,scope:'inventory'|'folder'|'sele
       if (scope==='folder' && entry.isDirectory()) pending.add(source)
       if (!entry.isFile() || /\.mp3$/i.test(entry.name)) continue
       if (scope==='selected' && !selected.has(source)) continue
-      const name = path.relative(base,source)
+      const name = libraryPath(base,source)
       if (!convertible(entry.name)) {
         if (scope==='inventory') result.push({name,reason:'Not a supported audio format'})
         continue
@@ -49,7 +51,7 @@ export async function listOther(relative:string,scope:'inventory'|'folder'|'sele
       const filename = entry.name.slice(0,entry.name.lastIndexOf('.'))+'.mp3'
       const key = filename.normalize().toLowerCase()
       const target = path.join(dir,filename)
-      const output = path.relative(base,target)
+      const output = libraryPath(base,target)
       if (used.has(key)) {
         result.push({name,reason:output+' already exists or is planned'})
         continue
@@ -107,12 +109,13 @@ export async function convertFile(id:string, replace:boolean):Promise<Conversion
     const handle = await fs.open(temp,'r+')
     try { await handle.sync() } finally { await handle.close() }
     const before = await fs.stat(temp)
-    await run('/bin/mv',['-n',temp,target])
+    await moveExclusive(temp,target)
     if (await fs.lstat(temp).then(()=>true,e=>{if(e.code==='ENOENT') return false; throw e}))
       throw Error('Destination already exists. Original kept.')
     const saved = await fs.lstat(target)
     if (!saved.isFile() || saved.ino!==before.ino || saved.size!==before.size)
       throw Error('Could not verify destination. Original kept.')
+    queueHealth(library,{directory:path.dirname(target)})
     planned.delete(id)
     const result = {output:path.basename(target),removed:false}
     if (replace===true) {
@@ -120,7 +123,7 @@ export async function convertFile(id:string, replace:boolean):Promise<Conversion
         await checkSource()
         await fs.unlink(source)
         result.removed = true
-        updatePlaylistPath(library,path.relative(library.root,source),path.relative(library.root,target))
+        updatePlaylistPath(library,libraryPath(library.root,source),libraryPath(library.root,target))
       } catch (error) { return {...result,warning:(result.removed ? 'Playlist update failed: ' : 'MP3 created. Source retained: ')+message(error)} }
     }
     return result

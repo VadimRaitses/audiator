@@ -1,3 +1,4 @@
+import { MusicLink } from './MusicLink'
 import { matchPlaylist } from './import-playlist'
 import { useEffect, useRef, useState } from 'react'
 import type { Playlist, PlaylistAction, Track } from '../model'
@@ -86,8 +87,8 @@ function download(list:Playlist) {
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
 
-export function Playlists({lists,activeId,tracks,loaded,send,report}:{
-  lists:Playlist[],activeId?:string,tracks:Track[],loaded:Track[],send:Send,report:(message:string)=>void
+export function Playlists({session,lists,activeId,tracks,loaded,send,report}:{
+  session:string,lists:Playlist[],activeId?:string,tracks:Track[],loaded:Track[],send:Send,report:(message:string)=>void
 }) {
   const picker = useRef<HTMLInputElement>(null)
   async function importList(file:File) {
@@ -105,7 +106,7 @@ export function Playlists({lists,activeId,tracks,loaded,send,report}:{
   const byPath = new Map(tracks.map(row=>[row.name,row]))
   const queue = list?.paths.map(name=>byPath.get(name) ?? {name,error:'Unavailable'}) ?? []
   return <div className="workspace playlists">
-    <Player key={activeId} rows={queue} report={report}/>
+    <Player session={session} key={activeId} rows={queue} report={report}/>
     <div className="library">
       <aside>
         <button onClick={()=>picker.current?.click()}>Import M3U</button>
@@ -139,7 +140,7 @@ export function Playlists({lists,activeId,tracks,loaded,send,report}:{
           {!queue.length && <p id="empty">In Music library, hover over a track and choose the playlist icon to add it here.</p>}
           {queue.map((row:Track,index)=><div className="playlist-track" key={row.name}>
             <span>{index+1}</span>
-            <div>{row.title || row.name}<small>{row.error || row.artist} {row.name}</small></div>
+            <div>{row.title || row.name}<small>{row.error || <MusicLink artist={row.artist}/>} {row.album && <MusicLink artist={row.artist} album={row.album}/>} {row.name}</small></div>
             {([-1,1] as const).map(step=><button key={step} disabled={!list.paths[index+step]}
               aria-label={'Move '+row.name+(step===1?' down':' up')}
               onClick={()=>send({kind:'move',id:list.id,path:row.name,step})}>{step===1?'↓':'↑'}</button>)}
@@ -148,6 +149,6 @@ export function Playlists({lists,activeId,tracks,loaded,send,report}:{
         </>}
       </section>
     </div>
-    <small>Playlists are saved on this Mac for the current library. Place downloaded M3U files in the selected music folder for relative paths to work.</small>
+    <small>Playlists are saved on this Mac for the current library. M0 Pura imports .m3u files from _explaylist_data at the card root. Downloads use library-relative paths. Adjust paths before moving the file into that folder.</small>
   </div>
 }

@@ -1,3 +1,5 @@
+import { HealthDialog } from './HealthDialog'
+import { FileInfoDialog } from './FileInfoDialog'
 import { convertible, editableTags } from '../formats'
 import { filenameTitle } from '../filename-title'
 import { TitleDialog } from './TitleDialog'
@@ -10,7 +12,7 @@ import { ThemePicker } from './ThemePicker'
 import { ErrorDialog } from './ErrorDialog'
 import { UsbGuide } from './UsbGuide'
 import { useEffect, useMemo, useState } from 'react'
-import type { LibraryView, Patch, Track, AlbumPlan, AlbumMove, OtherFile, PlaylistAction } from '../model'
+import type { HealthReport, FileInfo, LibraryView, Patch, Track, AlbumPlan, AlbumMove, OtherFile, PlaylistAction } from '../model'
 import { api } from './api'
 import { buildTree } from './browse'
 import { defaults, navigate, remember, restore, visibleTracks, type Selection } from './session'
@@ -36,6 +38,9 @@ export function App() {
   const [other,setOther] = useState<{relative:string,files:OtherFile[],scope:'inventory'|'folder'|'selected'} | null>(null)
   const [plan,setPlan] = useState<AlbumPlan | null>(null)
   const [deleting,setDeleting] = useState<Track | null>(null)
+  const [healthOpen,setHealthOpen] = useState(false)
+  const [healthReport,setHealthReport] = useState<HealthReport>()
+  const [info,setInfo] = useState<FileInfo | null>(null)
   const [problem,setProblem] = useState('')
   const [status,setStatus] = useState('')
   const {session,root,rows,folders,loaded,suggestions} = library
@@ -76,6 +81,7 @@ export function App() {
       setStatus('')
       if (!data?.session) return
       setLibrary(data)
+      setHealthReport(undefined)
       setPlaylistId(undefined)
       setTab('library')
       setSelection(restorePage ? restore(data.session,sessionStorage) : defaults)
@@ -83,6 +89,27 @@ export function App() {
   }
 
   useEffect(()=>{void open(true)},[])
+  // An app launched with its only saved drive disconnected can recover in place.
+  useEffect(()=>{
+    if (session || busy) return
+    let stopped=false
+    let retry:ReturnType<typeof setTimeout>
+    async function reconnect() {
+      try {
+        const data = await api.restore()
+        if (stopped) return
+        if (data?.session) {
+          setLibrary(data)
+          setHealthReport(undefined)
+          setSelection(restore(data.session,sessionStorage))
+          return
+        }
+      } catch { /* Keep manual selection available while the volume is offline. */ }
+      if (!stopped) retry=setTimeout(reconnect,8000)
+    }
+    retry=setTimeout(reconnect,8000)
+    return ()=>{stopped=true;clearTimeout(retry)}
+  },[session,busy])
   useEffect(()=>{
     if (!session) return
     try { remember(session,selection,sessionStorage) }
@@ -161,6 +188,20 @@ export function App() {
       setSelection(navigate(selection,{branch,titles,ids:ids.filter(id=>valid.has(id))}))
       setLibrary(result)
       setStatus('Synced '+(relative || 'library'))
+    })
+  }
+
+  function showInfo(row:Track) {
+    return run('Reading file information…',async()=>{
+      setInfo(await api.info(session,row.name))
+      setStatus('')
+    })
+  }
+
+  function openFolder(relative:string) {
+    return run('Opening folder…',async()=>{
+      await api.openFolder(session,relative)
+      setStatus('')
     })
   }
 
@@ -274,14 +315,15 @@ export function App() {
           <span className="volume-path" title={root || 'Choose a folder or mounted USB drive'}>
             {root || 'No folder selected'}
           </span>
+          <button className="health-button" onClick={()=>setHealthOpen(true)}>Library health</button>
           <ThemePicker/>
           {!usb && <button onClick={()=>open(false)}>Choose folder or USB drive</button>}
         </header>
         {usb && <UsbGuide/>}
-        {tab==='lists' && <Playlists loaded={rows} lists={library.playlists} activeId={playlistId} tracks={playlistRows}
+        {tab==='lists' && <Playlists session={session} loaded={rows} lists={library.playlists} activeId={playlistId} tracks={playlistRows}
           send={playlist} report={setProblem}/>}
         <div className="workspace" hidden={tab!=='library'}>
-          {tab==='library' && <Player key={JSON.stringify([session,selection.branch,ids.length===1 ? ids[0] : null])}
+          {tab==='library' && <Player session={session} key={JSON.stringify([session,selection.branch,ids.length===1 ? ids[0] : null])}
             rows={visible} startId={ids.length===1 ? ids[0] : undefined} report={setProblem}/>}
           {library.readOnly && <small role="alert"><strong>Read-only drive.</strong> Saving disabled. See USB management for help.</small>}
           <div className="track-tools">
@@ -296,9 +338,9 @@ export function App() {
             </div>
           </div>
           <div className="library">
-            <FolderTree convert={library.readOnly ? undefined : relative=>showOther(relative,'folder')} otherFolders={library.otherFolders} showOther={showOther} findOther={findOther} updatedFolders={library.updatedFolders} root={tree} loaded={loaded} branch={selection.branch}
+            <FolderTree openFolder={openFolder} convert={library.readOnly ? undefined : relative=>showOther(relative,'folder')} otherFolders={library.otherFolders} showOther={showOther} findOther={findOther} updatedFolders={library.updatedFolders} root={tree} loaded={loaded} branch={selection.branch}
               select={branch=>change({branch})} toggle={toggle} sync={sync} organize={library.readOnly ? undefined : previewAlbums}/>
-            <TrackTable tryFix={row=>tryFix(row)} rows={visible} ids={ids} select={ids=>change({ids})}
+            <TrackTable showInfo={showInfo} tryFix={row=>tryFix(row)} rows={visible} ids={ids} select={ids=>change({ids})}
               addToPlaylist={(tracks,anchor)=>setPicker({tracks,anchor})}
               readOnly={library.readOnly} remove={setDeleting}
               useTitle={(id,title)=>change({ids:[id],titles:{...selection.titles,[id]:title}})}/>
@@ -337,6 +379,8 @@ export function App() {
     {plan && <AlbumDialog plan={plan} root={root} cancel={()=>setPlan(null)} confirm={moveAlbums}/>}
     {deleting && <DeleteDialog path={root.replace(/\/$/,'')+'/'+deleting.name}
       cancel={()=>setDeleting(null)} confirm={removeTrack}/>}
+    {healthOpen && <HealthDialog session={session} root={root} report={healthReport} setReport={setHealthReport} close={()=>setHealthOpen(false)}/>}
+    {info && <FileInfoDialog info={info} close={()=>setInfo(null)}/>}
     {problem && <ErrorDialog message={problem} dismiss={()=>setProblem('')}/>}
   </main>
 }

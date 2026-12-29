@@ -1,3 +1,4 @@
+import { queueHealth } from './health'
 import { updatePlaylistPath } from './playlists'
 import { unlink } from 'node:fs/promises'
 import { active } from './library'
@@ -12,6 +13,7 @@ export async function deleteTrack(id:string) {
   if (library.readOnly || await isReadOnly(library.root)) throw Error('Cannot delete from a read-only drive.')
   if ((await stamp(track.file)).key !== track.before.key) throw Error('File changed. Rescan before deleting.')
   await unlink(track.file)
+  queueHealth(library,{files:[track.file]})
   tracks.delete(id)
   library.rows = library.rows.filter(row=>row.id!==id)
   try {

@@ -26,7 +26,20 @@ test('only folders with known subfolders have expansion controls',()=>{
   assert.match(html,/Sync entire library/)
   assert.match(html,/Live/)
   assert.match(html,/Empty/)
-  assert.doesNotMatch(html,/Zed|Unknown album|Artist ·|Album ·/)
+  assert.doesNotMatch(html,/>Zed<|Unknown album|Artist ·|Album ·/)
+})
+test('discography searches use shared artists or individual folder names and skip the root',()=>{
+  const {createElement} = require('react')
+  const {renderToStaticMarkup} = require('react-dom/server')
+  const {FolderTree} = require('../src/ui/FolderTree')
+  const root = buildTree([{...a,artist:'AC/DC & Friends'},b],[['Music',true],['Music/Empty',false]])
+  const html = renderToStaticMarkup(createElement(FolderTree,{
+    root,loaded:['Music'],branch:[],updatedFolders:[]
+  }))
+  assert.equal(html.match(/class="sync-folder discography"/g).length,3)
+  for (const name of ['Music','Empty','AC/DC & Friends']) {
+    assert.ok(html.includes('href="https://www.google.com/search?q='+encodeURIComponent(name+' discography')+'"'))
+  }
 })
 test('combines artist and individual genres and sorts both ways',()=>{
   assert.deepEqual(browse([a,b],'Zed','Pop','name'),[a])

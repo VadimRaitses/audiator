@@ -1,3 +1,4 @@
+import { tagsChanged } from './health'
 import { editableTags } from '../formats'
 import { filenameTitle } from '../filename-title'
 import { standardGenre } from '../genres'
@@ -25,6 +26,7 @@ export async function save({ids,patch,fromNames=false}:{ids:string[],patch:Patch
   }
   const results = [], byId = new Map(library.rows.map(row=>[row.id,row]))
   const changed:Track[] = []
+  const stamps:{file:string,before:string,after:string}[] = []
   let warning
   for (const id of new Set(ids)) {
     const t = tracks.get(id)
@@ -46,7 +48,12 @@ export async function save({ids,patch,fromNames=false}:{ids:string[],patch:Patch
       results.push({id,genres})
       changed.push(Object.assign(row,changes,{genres}))
       tracks.delete(id)
-      try { t.before = await stamp(t.file); tracks.set(id,t) } catch {}
+      try {
+        const before = t.before.key
+        t.before = await stamp(t.file)
+        tracks.set(id,t)
+        stamps.push({file:t.file,before,after:t.before.key})
+      } catch {}
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'EROFS') {
         library.readOnly = true
@@ -58,7 +65,7 @@ export async function save({ids,patch,fromNames=false}:{ids:string[],patch:Patch
       results.push({id,error:message(e)})
     }
   }
-  try { cacheUpdates(library,changed) }
+  try { tagsChanged(library,stamps); cacheUpdates(library,changed) }
   catch (error) { warning = 'Files saved but catalog update failed: '+message(error) }
   const {suggestions,updatedFolders} = view(library,[])
   return {batchReadOnly:library.readOnly,results,warning,suggestions,updatedFolders}

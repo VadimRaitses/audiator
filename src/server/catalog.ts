@@ -5,7 +5,7 @@ import type { Library } from './state'
 import type { LibraryView, Suggestions, Track } from '../model'
 
 export function cacheTrack({db,root}:Library, {id,...metadata}:Track) {
-  const dir = path.dirname(metadata.name)
+  const dir = path.posix.dirname(metadata.name)
   db.prepare('INSERT OR REPLACE INTO catalog VALUES (?,?,?,?)')
     .run(root,dir==='.'?'':dir,metadata.name,JSON.stringify(metadata))
 }
@@ -67,7 +67,7 @@ export function cacheUpdates(library:Library, rows:Track[]) {
   try {
     for (const row of rows) cacheTrack(library,row)
     const mark = db.prepare('INSERT OR IGNORE INTO updated_folders VALUES (?,?)')
-    for (const folder of new Set(rows.map(row=>path.dirname(row.name)))) {
+    for (const folder of new Set(rows.map(row=>path.posix.dirname(row.name)))) {
       mark.run(library.root,folder==='.' ? '' : folder)
     }
     db.exec('COMMIT')
