@@ -2,9 +2,21 @@
 
 ## Unreleased
 
+## 0.8.0
+
 - Keep Music library folder navigation responsive by prioritizing folder reads and using smaller responses for loaded folder toggles.
 - Analyze MP3 and FLAC waveforms in a separate workspace with local caching, the shared folder tree, disk-wide genre filters, playback scrubbing, and an RMS loudness overlay.
 - Preview and migrate indexed MP3 tags to ID3v2.3 in Library health, with Unicode or ISO-8859-1 encoding and undo for the latest batch.
+
+<!-- merged-pull-requests -->
+### Merged pull requests
+
+- Add Audio Analysis and safe MP3 tag migration ([#13](https://github.com/VadimRaitses/audiator/pull/13))
+  - Inspect MP3 and FLAC tracks offline with a scrubbable waveform and an optional RMS loudness overlay.
+  - Analyze a track, folder, or drive in batches. Filter by genre, band name, or regex and review matching tracks alongside the folder tree.
+  - Pause, resume, or cancel analysis. Audiator saves completed results locally and reuses them for unchanged tracks.
+  - In Library health, preview and migrate supported MP3 tags to ID3v2.3 with Unicode or ISO-8859-1. Migration preserves audio bytes and supports undo for the latest batch.
+  - Keep Music library responsive by prioritizing folder reads over background analysis and avoiding catalog reloads when toggling folders that are already loaded.
 
 ## 0.7.0
 
