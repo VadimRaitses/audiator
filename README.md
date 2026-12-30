@@ -124,7 +124,7 @@ Online artwork searches send your query to MusicBrainz and request images from C
 | `make rebuild-mac` | Clean UI assets and rebuild the Mac bundle. | — |
 | `make windows` | Build `dist/windows/Audiator.exe` on Windows x64. | — |
 | `make rebuild-windows` | Clean UI and Windows build outputs, then republish. | — |
-| `make release-tag` | Create a local annotated version tag after merging. See [Releasing](RELEASING.md) and [Changelog](CHANGELOG.md). | — |
+| `make release-tag` | Create a local annotated version tag when tagging manually. See [Releasing](RELEASING.md). | — |
 | `make test` | Run the Node.js test suite. | `npm test` |
 
 Install FFmpeg to include the bulk-edit integration test. It generates temporary MP3s and skips automatically if FFmpeg is unavailable.

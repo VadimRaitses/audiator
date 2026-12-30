@@ -1,6 +1,6 @@
 # Audiator development status
 
-The latest release tag is `v0.5.0`. Metadata discovery is ready for the `v0.6.0` release. See the [changelog](CHANGELOG.md), [roadmap](ROADMAP.MD), and [requirements](REQUIREMENTS.md).
+The latest release tag is `v0.6.0`. See the [changelog](CHANGELOG.md), [roadmap](ROADMAP.MD), and [release process](RELEASING.md).
 
 ## Released features
 
@@ -8,7 +8,7 @@ The latest release tag is `v0.5.0`. Metadata discovery is ready for the `v0.6.0`
 - Collections remembers drives, browses and searches cached tracks offline, compares libraries both ways, estimates original file sizes, and edits playlists offline. **Index** starts a background scan of unopened folders. Collections refreshes its own catalog with **Reindex**. Library health watches scanned roots for external file changes.
 - Tag cleanup reviews folder metadata, suggests genres from MusicBrainz, and previews MP3 and FLAC tag edits. M0 Pura playlist export uses card-root paths. See the [user guide](README.md) for library browsing, playback, artwork, conversion, and MP3 repair.
 
-## Prepared for v0.6.0
+## Added in v0.6.0
 
 - **Tag cleanup → Discover metadata** infers artist and album search terms and finds MusicBrainz release editions. Review track matches with evidence and confidence scores, select individual title, artist, album, year, and track number changes, and preview and save release artwork separately.
 - Optional AcoustID recognition identifies a recording using a local Chromaprint fingerprint. Install `fpcalc` and configure AcoustID keys as described in the [setup guide](README.md#discover-missing-metadata).
