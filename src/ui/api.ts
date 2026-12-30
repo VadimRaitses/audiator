@@ -2,6 +2,28 @@ import type { AppleGenreMatch, DiscoveryAction, DiscoveryEdit, DiscoveryResult, 
 import type { CollectionAction, CollectionResult, DuplicateAction, DuplicateResult, HealthProgress, Artwork, FileInfo, PlaylistAction, PlaylistResult } from '../model'
 import type { LibraryView, SaveResult, Patch, Suggestions, AlbumPlan, AlbumMove, OtherFile, ConversionResult } from '../model'
 import type { OrganizationRequest, OrganizationResult } from '../organization'
+import type { AnalysisAction, AnalysisResponse } from '../audio-analysis'
+
+export type TagMigrationEncoding = 'unicode' | 'latin1'
+export interface TagMigrationTrack {
+  path:string
+  versions:string[]
+}
+export interface TagMigrationList {
+  tracks:TagMigrationTrack[]
+  canUndo:boolean
+  readOnly:boolean
+  maxBatchSize:number
+}
+export interface TagMigrationPreview {
+  token:string
+  tracks:(TagMigrationTrack & { status:'ready'|'skipped',message:string })[]
+}
+export interface TagMigrationResult {
+  tracks:{ path:string,status:'saved'|'restored'|'skipped',message:string }[]
+  library?:LibraryView
+  warning?:string
+}
 
 function requestToken() {
   return document.querySelector<HTMLMetaElement>('meta[name=token]')!.content
@@ -40,12 +62,21 @@ async function post<T>(action:string, body:object = {}, busyRetries=0):Promise<T
 }
 
 export const api = {
+  audioAnalysis:(session:string,action:AnalysisAction)=>post<AnalysisResponse>('audio-analysis',{session,action},3),
   collections:(action:CollectionAction)=>post<CollectionResult>('collections',{action}),
   duplicates:(session:string,action:DuplicateAction)=>post<DuplicateResult>('duplicates',{session,action},
     action.kind==='list' || action.kind==='inspect' ? 8 : 0),
   savedHealth:(session:string,known?:number)=>post<HealthProgress>('health',{session,action:'latest',known}),
   health:(session:string,action:'start'|'status'|'cancel',deep=false,compare=false)=>
     post<HealthProgress>('health',{session,action,deep,compare}),
+  tagMigrationList:(session:string)=>
+    post<TagMigrationList>('api/tag-migration/list',{session},8),
+  tagMigrationPreview:(session:string,paths:string[],encoding:TagMigrationEncoding)=>
+    post<TagMigrationPreview>('api/tag-migration/preview',{session,paths,encoding},8),
+  tagMigrationApply:(session:string,token:string)=>
+    post<TagMigrationResult>('api/tag-migration/apply',{session,token}),
+  tagMigrationUndo:(session:string)=>
+    post<TagMigrationResult>('api/tag-migration/undo',{session}),
   artwork:(session:string,id:string)=>post<Artwork>('artwork',{session,id}),
   saveCover:(session:string,id:string,version:string|null,jpeg:string)=>post<{saved:boolean}>('save-cover',{session,id,version,jpeg}),
   genreSearch:(session:string,artist:string,album:string)=>post<GenreMatch[]>('genre-search',{session,artist,album}),
@@ -63,6 +94,8 @@ export const api = {
   choose: () => post<LibraryView>('scan'),
   folder: (session:string, relative:string, open:boolean) =>
     post<LibraryView>('folder',{session,relative,open}),
+  folderTree: (session:string, relative:string, open:boolean) =>
+    post<Pick<LibraryView,'folders'>>('folder',{session,relative,open,treeOnly:true}),
   findOther: (session:string)=>post<{library:LibraryView,skipped:number}>('find-other',{session}),
   other: (session:string,relative:string,scope:'inventory'|'folder'|'selected',ids:string[])=>
     post<OtherFile[]>('other',{session,relative,scope,ids}),

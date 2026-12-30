@@ -16,6 +16,18 @@ already supplied in context. Consult the others only as needed.
 Update the relevant document when its subject changes. Keep STATE.md brief
 and link to details instead of duplicating them.
 
+## Documentation at the end of a session
+
+The Codex hooks in `.codex/hooks.json` run a single documentation review
+before a turn finishes if it changed the working tree or committed changes.
+Update only the documents affected by the work. Use README.md for user-facing
+instructions, REQUIREMENTS.md for feature behavior, and AGENTS.md for
+contributor guidance. The SessionEnd hook refreshes the package version and
+latest locally reachable stable tag inside the marked block in STATE.md.
+Review and commit any resulting documentation changes with the related work.
+Codex requires project hooks to be trusted before it runs them. Use `/hooks`
+to review any new or changed entries.
+
 ## Model routing and delegation
 
 Use Sol for routine work. Handle small tasks directly. Automatically delegate

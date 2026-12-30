@@ -2,7 +2,7 @@
 
 Audiator manages local music folders and mounted USB players. Listen to tracks and edit MP3 and FLAC tags in a [desktop window](#desktop-builds) or use the browser during development.
 
-[Getting started](#getting-started) · [Collections](#collections) · [Playlists](#playlists) · [MP3 conversion](#find-and-convert-non-mp3-files) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [AGPL-3.0](LICENSE)
+[Getting started](#getting-started) · [Collections](#collections) · [Audio Analysis](#audio-analysis) · [Playlists](#playlists) · [MP3 conversion](#find-and-convert-non-mp3-files) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [AGPL-3.0](LICENSE)
 
 ## Why Audiator exists
 
@@ -68,6 +68,20 @@ The health percentage counts tracks with no flagged issues. Checks include missi
 - **Acoustic** uses FFmpeg locally to compare spectral fingerprints of up to 24 seconds from tracks of similar duration. It can find renamed or re-encoded copies. Different recordings with shared passages can match, and edits may be missed.
 
 Review the paths, formats and quality before deciding what to keep. Lossless and bitrate labels are hints about the file format. The scan never deletes or modifies music. It caches results in SQLite for unchanged files. Uncheck acoustic matching for a faster first pass.
+
+### Migrate MP3 tags
+
+After a library health scan, choose **Migrate MP3 tags**. Filter by the current
+ID3 version, select tracks, and preview a migration to ID3v2.3. Choose Unicode
+for most libraries or ISO-8859-1 for a player that requires Latin-1. The
+preview lists tracks that need manual review because their text, flags, or
+frames cannot be migrated safely. Existing ID3v1 footers are retained.
+
+Confirm the migration to write the tags. Audiator needs temporary space on
+the same drive to stage one file at a time and verifies that the audio is
+unchanged before replacing each file. **Undo last migration** uses the
+original tags stored in the local catalog. If a file has changed since the
+migration, Audiator skips it.
 
 ## Tag cleanup
 
@@ -187,6 +201,40 @@ For MP3s with only an existing ID3v1 footer, Audiator edits the final 128 bytes 
 ## Playback
 
 Open a folder and press **Play** at the top of the library to start with the first visible track, or check one track to start there. **Previous** and **Next** wrap around. **Shuffle** starts a random order or keeps the current song playing while shuffling the rest. Playback advances automatically and stops at the end of the queue. The player shows elapsed time, duration and progress. **Stop** resets to the beginning. Changing the selection stops playback. Audio streams directly from the selected library, including read-only drives.
+
+## Audio Analysis
+
+Inspect the actual sound of an MP3 or FLAC track offline. The waveform shows
+the highest and lowest sample levels over short intervals across the song.
+**Show RMS loudness** overlays the average signal level for each interval in
+dBFS, so you can spot a quiet intro, louder sections, and changes in level.
+Click or drag on the waveform, or use the **Position** slider, to listen at
+that point in the track.
+
+![Audiator Audio Analysis with a Sevendust folder selected, matching tracks on the right, and the waveform and RMS loudness overlay for Speak below](Screenshot%202026-12-30%20at%2017.10.39.png)
+
+1. Open **Audio Analysis** after choosing a music folder or mounted drive.
+   Pick a track under **Matching tracks** and click **Analyze track**, or use
+   **Analyze folder** to scan a folder and its subfolders as a batch. Choose
+   the root in **What to scan** and click **Analyze drive** to scan the whole
+   selection.
+2. Narrow a batch with **Genres on this disk**, band names entered one per
+   line, or regular expressions that match artist, album artist, album, title,
+   or relative path. The genre list includes readable tags from supported
+   formats across the disk. On desktop, keep the list open while reviewing
+   **Matching tracks** on the right. Filtered batches wait for tag reading
+   to finish, so the count reflects the selected filters.
+3. Use **Pause scan**, **Resume scan**, or **Cancel scan** to control the batch.
+   If the source disconnects, reconnect the original folder or drive and
+   resume. Use **Refresh tracks** to check for new or changed files.
+
+Audio Analysis needs FFmpeg on the app's PATH. It runs separately from
+**Library health** and saves the waveform, RMS levels, and duration in a local
+SQLite index. Audiator leaves the audio files and tags untouched. Completed
+results remain available after cancellation, and repeat scans reuse results
+for unchanged tracks. Automatic folder and tag discovery pauses when you
+leave Audio Analysis. A batch you start can continue in the background and
+yields to Music library folder reads.
 
 ## Playlists
 

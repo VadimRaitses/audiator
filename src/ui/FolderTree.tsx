@@ -12,23 +12,34 @@ function discographyArtist(node:TreeNode) {
   return artist && !/^various artists$/i.test(artist) ? artist : node.label
 }
 
-interface Props {
+interface TreeProps {
   root: TreeNode
+  branch: string[]
+  select: (keys:string[]) => void
+  toggle: (path:string, open:boolean, keys?:string[]) => void
+}
+
+interface LibraryProps {
+  mode?: 'library'
   otherFolders:[string,number,number][]
   findOther:()=>void
   showOther:(relative:string)=>void
   updatedFolders: string[]
   loaded: string[]
-  branch: string[]
   openFolder:(relative:string)=>void
   convert?:(relative:string)=>void
   organize?: (relative:string)=>void
   sync: (path:string) => void
-  select: (keys:string[]) => void
-  toggle: (path:string, open:boolean, keys?:string[]) => void
 }
 
-export function FolderTree({root,loaded,branch,sync,organize,convert,openFolder,select,toggle,updatedFolders,otherFolders=[],findOther,showOther}:Props) {
+type Props = TreeProps & (LibraryProps | {mode:'scan'})
+
+export function FolderTree(props:Props) {
+  const {root,branch,select,toggle} = props
+  const library = props.mode==='scan' ? undefined : props
+  const {loaded=[],updatedFolders=[],otherFolders=[],convert,organize} = library ?? {}
+  const loadedFolders = new Set(loaded)
+  const heading = library ? 'Folders' : 'Folder or drive'
   const manager = typeof navigator!=='undefined' && /Windows/.test(navigator.userAgent) ? 'File Explorer' : 'Finder'
   const counts = new Map(otherFolders.map(([dir,total,audio])=>[dir,{total,audio}]))
   const nestedFiles = new Map<string,string>()
@@ -51,9 +62,9 @@ export function FolderTree({root,loaded,branch,sync,organize,convert,openFolder,
   }
   function render(node:TreeNode, keys:string[]):React.ReactNode {
     const {relative, open, label} = node
-    const query = relative ? discographyArtist(node)+' discography' : ''
+    const query = library && relative ? discographyArtist(node)+' discography' : ''
     const active = keys.every((key,i) => branch[i] === key)
-    const unloaded = relative && !loaded.includes(relative)
+    const unloaded = library && relative && !loadedFolders.has(relative)
     const children = () => [...node.children]
       .sort(([,a],[,b]) => compare(a.label,b.label))
       .map(([key,child]) => <div key={key}>{render(child,[...keys,key])}</div>)
@@ -79,7 +90,7 @@ export function FolderTree({root,loaded,branch,sync,organize,convert,openFolder,
         {button}
         {descendant && !open && <span className={descendant==='audio'?'audio-key':'other-key'}
           title="Expand to see non-MP3 files in subfolders">◆</span>}
-        {extra && <button className="file-count" onClick={()=>showOther(relative || '')}
+        {library && extra && <button className="file-count" onClick={()=>library.showOther(relative || '')}
           title={extra.total+' non-MP3 files · '+extra.audio+' audio candidates. Review and convert'}
           aria-label={'Review non-MP3 files in '+(relative || 'library root')}>{extra.total}</button>}
         {query && <a className="sync-folder discography" href={googleSearch(query)}
@@ -90,31 +101,31 @@ export function FolderTree({root,loaded,branch,sync,organize,convert,openFolder,
             <path d="M5.5 11A7 7 0 0 1 11 5.5M18.5 13a7 7 0 0 1-5.5 5.5"/>
           </svg>
         </a>}
-        {loaded.length>0 && <button className="sync-folder open-folder" title={'Open in '+manager}
-          aria-label={'Open '+(relative || 'library root')+' in '+manager} onClick={()=>openFolder(relative || '')}>
+        {library && loaded.length>0 && <button className="sync-folder open-folder" title={'Open in '+manager}
+          aria-label={'Open '+(relative || 'library root')+' in '+manager} onClick={()=>library.openFolder(relative || '')}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 19V5h7l2 3h9v3M3 19l3-8h16l-3 8H3Z"/>
           </svg>
         </button>}
         {convert && <button className="sync-folder folder-mp3" title="Convert folder and subfolders to 320 kbps MP3"
           aria-label={'Convert to MP3 in '+(relative || 'library root')} onClick={()=>convert(relative || '')}>MP3</button>}
-        {organize && loaded.includes(relative || '') &&
+        {organize && loadedFolders.has(relative || '') &&
           <button className="sync-folder organize" aria-label={'Organize by album in '+(relative || 'library root')}
             title="Organize by album" onClick={()=>organize(relative || '')}>⊞</button>}
-        {loaded.length>0 && <button className="sync-folder" onClick={()=>sync(relative || '')}
+        {library && loaded.length>0 && <button className="sync-folder" onClick={()=>library.sync(relative || '')}
           title={relative ? 'Sync this folder and subfolders' : 'Sync entire library'}
           aria-label={'Sync '+(relative || 'entire library')}>↻</button>}
       </div>
       {relative ? open && node.children.size > 0 && <div style={{paddingLeft:14}}>{children()}</div> : children()}
     </>
   }
-  return <aside>
-    <div className="folder-heading"><strong>Folders</strong>
-      {loaded.length>0 && <button onClick={findOther} title="Check filenames across the library">Find non-MP3</button>}
+  return <aside className={library ? undefined : 'analysis-folder-tree'} aria-label={library ? undefined : heading}>
+    <div className="folder-heading"><strong>{heading}</strong>
+      {library && loaded.length>0 && <button onClick={library.findOther} title="Check filenames across the library">Find non-MP3</button>}
     </div>
-    <small>Hover for discography, MP3 conversion, ⊞ Organize by album or ↻ Sync.</small>
+    {library && <small>Hover for discography, MP3 conversion, ⊞ Organize by album or ↻ Sync.</small>}
     {counts.size>0 && <small>Click a count to review files. <b className="audio-key">Amber</b> includes convertible audio. <b className="other-key">Purple</b> means other files.</small>}
     {updated.size > 0 && <small>✓ Updated here · ● Updated in a subfolder</small>}
-    <div id="tree">{render(root,[])}</div>
+    <div className="folder-tree" id={library ? 'tree' : undefined}>{render(root,[])}</div>
   </aside>
 }

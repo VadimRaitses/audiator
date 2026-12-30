@@ -22,9 +22,11 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
-import { tryFix, library, scan, folder, syncFolder, findOtherFolders, restoreLibrary, refreshLibraryDirectories } from './library'
+import { tryFix, library, scan, folder, folderTree, syncFolder, findOtherFolders, restoreLibrary, refreshLibraryDirectories } from './library'
 import { message } from './state'
 import { save, saveDiscovery } from './save'
+import { tagMigration } from './tag-migration'
+import { audioAnalysisAction } from './audio-analysis'
 
 const run = promisify(execFile)
 const token = randomUUID()
@@ -58,6 +60,19 @@ export function start() {
     if (req.method !== 'POST' || req.headers['x-token'] !== token || req.headers.origin !== 'http://' + host)
       return res.writeHead(403).end()
     res.setHeader('Content-Type','application/json')
+    if (req.url === '/audio-analysis') {
+      try {
+        let body = '', bytes = 0
+        for await (const chunk of req.setEncoding('utf8')) {
+          bytes += Buffer.byteLength(chunk)
+          if (bytes>16*1024*1024) return res.writeHead(413).end()
+          body += chunk
+        }
+        const data = JSON.parse(body)
+        if (!library || data?.session!==library.session) throw Error('Library changed. Choose the folder again.')
+        return res.end(JSON.stringify(await audioAnalysisAction(library,data.action)))
+      } catch (error) { return res.end(JSON.stringify({error:message(error)})) }
+    }
     if (busy) return res.end(JSON.stringify({busy:true,error:'Another operation is running'}))
     busy = true
     try {
@@ -70,7 +85,8 @@ export function start() {
       }
       let body = ''
       for await (const chunk of req.setEncoding('utf8')) body += chunk
-      if (!['/genre-search','/genre-lookup','/apple-genre-search','/discover-metadata','/save-discovery','/collections','/duplicates','/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/organize','/import-refresh','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
+      const migration = req.url?.match(/^\/api\/tag-migration\/(list|preview|apply|undo)$/)?.[1]
+      if (!migration && !['/genre-search','/genre-lookup','/apple-genre-search','/discover-metadata','/save-discovery','/collections','/duplicates','/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/organize','/import-refresh','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
       const data = JSON.parse(body || '{}')
       if (req.url === '/collections') return res.end(JSON.stringify(await collections(data.action)))
       if (req.url === '/health' && data.action==='latest' && (!library || data.session===library.session))
@@ -78,6 +94,7 @@ export function start() {
       if (req.url === '/restore') return res.end(JSON.stringify(await restoreLibrary(undefined,data.root)))
       if (req.url !== '/scan' && (!library || data.session !== library.session))
         throw Error('Library changed. Choose the folder again.')
+      if (migration) return res.end(JSON.stringify(await tagMigration(migration,data)))
       const result = req.url === '/scan'
         ? await scan(await chooseFolder())
         : req.url === '/duplicates' ? await duplicates(data.action)
@@ -94,7 +111,7 @@ export function start() {
         : req.url === '/open-folder' ? await openFolder(data.relative)
         : req.url === '/repair' ? await tryFix(data.name,data.applyId)
         : req.url === '/playlist' ? await managePlaylist(library!,data.action)
-        : req.url === '/folder' ? await folder(data.relative, data.open)
+        : req.url === '/folder' ? (data.treeOnly===true ? folderTree(data.relative,data.open) : await folder(data.relative,data.open))
         : req.url === '/find-other' ? await findOtherFolders()
         : req.url === '/other' ? await listOther(data.relative,data.scope,data.ids)
         : req.url === '/convert' ? await convertFile(data.id,data.replace)
