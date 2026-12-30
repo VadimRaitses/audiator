@@ -1,3 +1,5 @@
+import { genreLookup, genreSearch } from './genre-search'
+import { collections } from './collections'
 import { duplicates } from './duplicates'
 import { health, latestHealth } from './health'
 import { artwork, picture, saveCover } from './artwork'
@@ -57,8 +59,9 @@ export function start() {
     try {
       let body = ''
       for await (const chunk of req.setEncoding('utf8')) body += chunk
-      if (!['/duplicates','/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
+      if (!['/genre-search','/genre-lookup','/collections','/duplicates','/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
       const data = JSON.parse(body || '{}')
+      if (req.url === '/collections') return res.end(JSON.stringify(await collections(data.action)))
       if (req.url === '/health' && data.action==='latest' && (!library || data.session===library.session))
         return res.end(JSON.stringify(latestHealth(data.known)))
       if (req.url === '/restore') return res.end(JSON.stringify(await restoreLibrary(undefined,data.root)))
@@ -70,6 +73,8 @@ export function start() {
         : req.url === '/health' ? await health(data.action,data.deep,data.compare)
         : req.url === '/artwork' ? await artwork(data.id)
         : req.url === '/save-cover' ? await saveCover(data.id,data.version,data.jpeg)
+        : req.url === '/genre-search' ? await genreSearch(data.artist,data.album)
+        : req.url === '/genre-lookup' ? await genreLookup(data.type,data.id)
         : req.url === '/cover-search' ? await searchCovers(data.query)
         : req.url === '/info' ? await fileInfo(data.name)
         : req.url === '/open-folder' ? await openFolder(data.relative)

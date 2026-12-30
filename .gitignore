@@ -18,3 +18,6 @@ windows/obj/
 /_explaylist_data/
 *.p12
 *.p8
+
+# Local Codex usage history
+/.audiator-usage/

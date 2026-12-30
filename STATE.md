@@ -1,6 +1,6 @@
-# Audiator development status
+# Audiator v0.5 development status
 
-Snapshot for 2026-12-28. See [requirements](REQUIREMENTS.md) for detailed behavior, [architecture](ARCHITECTURE.md) for code locations and [decisions](DECISIONS.md) for design constraints.
+The package version is still 0.4.0. This snapshot covers work toward v0.5 as of 2026-12-29. See [requirements](REQUIREMENTS.md) for detailed behavior, [architecture](ARCHITECTURE.md) for code locations and [decisions](DECISIONS.md) for design constraints.
 
 ## Working features
 
@@ -21,7 +21,7 @@ Snapshot for 2026-12-28. See [requirements](REQUIREMENTS.md) for detailed behavi
 
 Duplicate Manager supports side-by-side review, shared playback, intentional groups and single-copy removal. Verify the interface and playback switching on both platforms with disposable libraries.
 
-For v0.5, expand search beyond loaded tracks and add offline browsing, remembered USB devices, cross-drive comparisons and offline playlist preparation. See [planned requirements](REQUIREMENTS.md#planned-for-v04--duplicate-management).
+Collections supports offline catalogs, two-way comparisons, original-size estimates and offline playlist editing. Test with a mounted NAS and physical cards, including reconnects and low free space. File transfer remains deferred to v0.6.
 
 ## Open and deferred work
 
@@ -31,6 +31,6 @@ For v0.5, expand search beyond loaded tracks and add offline browsing, remembere
 
 ## Verification
 
-Run `make test` for type checks and automated tests, then `make start` for interactive checks. Use disposable audio files for write tests. All 67 tests passed, including FFprobe verification of 320 kbps MP3 output. Both affected KINO albums loaded successfully in a read-only check. A read-only check recovered the tags on Sweet Leaf. Browser interaction, live online artwork search, device import and real-library fingerprint accuracy still need manual verification.
+Run `make test` for type checks and automated tests, then `make start` for interactive checks. Use disposable audio files for write tests. All 93 tests passed, including FFprobe verification of 320 kbps MP3 output. Both affected KINO albums loaded successfully in a read-only check. A read-only check recovered the tags on Sweet Leaf. Browser interaction, live online artwork search, device import and real-library fingerprint accuracy still need manual verification.
 
 Update this snapshot when priorities, verification results or outstanding limitations change.

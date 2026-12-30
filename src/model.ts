@@ -175,3 +175,40 @@ export interface DuplicateResult {
   library?:LibraryView
   warning?:string
 }
+
+export type CollectionTrack = Pick<Track,'name'|'title'|'artist'|'album'|'genre'|'duration'|'error'> & {
+  bytes?:number
+  bitrate?:number
+  lossless?:boolean
+}
+export interface CollectionInfo {
+  root:string
+  online:boolean
+  updated?:number
+  partial:boolean
+  count:number
+  free?:number
+}
+export type CollectionAction =
+  | {kind:'list'|'choose'|'cancel'}
+  | {kind:'progress',offset?:number}
+  | {kind:'remember',source:string,target:string}
+  | {kind:'index'|'read',root:string}
+  | {kind:'playlist',root:string,edit:PlaylistAction}
+  | {kind:'verify',root:string,id:string}
+export interface CollectionResult {
+  libraries?:CollectionInfo[]
+  pair?:{source:string,target:string}
+  root?:string
+  rows?:CollectionTrack[]
+  lists?:Playlist[]
+  id?:string
+  missing?:string[]
+  progress?:{root:string,done:number,running:boolean,warning?:string}
+}
+
+export interface GenreMatch {
+  id:string
+  type:'artist'|'release-group'
+  label:string
+}

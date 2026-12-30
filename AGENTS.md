@@ -1,27 +1,77 @@
 # Repository Guidelines
 
-## Project Structure
+## Project documentation
 
-Audiator is a CommonJS Node.js package with TypeScript tooling. The root contains `package.json` and `package-lock.json`. The declared entry point, `index.js`, does not yet exist. There are no source, test, or asset directories yet.
+Read the first two documents at the start of each session. Reuse any content
+already supplied in context. Consult the others only as needed.
 
-When adding the first implementation, place modules in `src/`, tests in `test/`, and small audio samples in `test/fixtures/`. Keep file discovery with `fast-glob` separate from tag extraction with `music-metadata` so each can be tested independently. Keep generated dependencies in `node_modules/` out of version control.
+| File | Purpose | When to read |
+|---|---|---|
+| [AGENTS.md](AGENTS.md) | Development rules and commands | Every session |
+| [STATE.md](STATE.md) | Current version and outstanding work | Every session |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Source code navigation | When needed |
+| [REQUIREMENTS.md](REQUIREMENTS.md) | Detailed feature behavior | Relevant sections only |
+| [DECISIONS.md](DECISIONS.md) | Previous design decisions | When needed |
 
-## Development Commands
+Update the relevant document when its subject changes. Keep STATE.md brief
+and link to details instead of duplicating them.
 
-- Run `npm ci` from the project root to install the locked dependencies.
-- Run `npx tsx src/index.ts` to execute a TypeScript entry point once that file exists.
-- Run `npx tsc --noEmit` to check types once a `tsconfig.json` is in place.
+## Model routing and delegation
 
-No build or start script is configured. When adding one, align the package’s `main` field with the file consumers will load.
+Use Sol for routine work. Handle small tasks directly. Automatically delegate
+complex or high-risk work to core when the main model is Sol. When already
+using Astra, handle core work directly. Delegate independent routine work
+when it saves time or avoids keeping large context in the main conversation.
 
-## Coding Style and Naming
+- `ui` (GPT-6.2 Sol, low) handles styling, themes, icons and layout.
+- `developer` (GPT-6.2 Sol, medium) handles straightforward features, simple
+  fixes, documentation and tests.
+- `core` (GPT-6.3 Astra, high) handles architecture, complex debugging,
+  database design and migrations, metadata repair and file integrity,
+  including deletion and conversion.
 
-No formatter or linter is configured. For new files, use two-space indentation to match `package.json`. Prefer descriptive kebab-case filenames such as `read-tags.ts`, camelCase for functions and variables, and PascalCase for types.
+Use the roles in `.codex/config.toml` or explicitly select the listed model
+and effort if named roles are unavailable. Use fresh worker context and give
+each worker a concise goal, relevant paths, constraints and acceptance checks.
+Limit delegation to two concurrent workers with separate edit scopes. Workers
+report back to the parent instead of delegating further. Respect explicit user
+model and delegation choices.
 
-## Testing
+Read only relevant sections of files. Keep tool output and reports concise.
+Run focused checks during development. The parent verifies integration and
+runs `make test` once for significant changes. Use disposable files for write tests.
 
-`npm test` currently prints an error and exits with status 1. No test framework or coverage threshold is configured. When adding tests, use `*.test.ts` filenames and replace the placeholder script with the test runner command. Cover empty directories, missing tags, and unreadable files alongside successful metadata extraction.
+## Project structure and style
 
-## Commits and Pull Requests
+Keep the React interface in `src/ui/`, Node.js filesystem and SQLite code in
+`src/server/`, and shared TypeScript modules in `src/`. Keep file discovery
+separate from tag extraction. Keep `node_modules/` out of version control.
 
-This checkout has no Git history to establish a commit convention. Use short imperative subjects such as `Handle missing artist tags`. In pull requests, describe the behavior change, link related issues, and list verification commands and results. For metadata changes, include a sample input and expected output.
+Use two-space indentation, descriptive kebab-case module names, PascalCase
+React components and types, and camelCase functions and variables.
+
+## Development commands
+
+- `make install` installs locked dependencies with `npm ci`.
+- `make start` builds the UI and starts the local development server.
+- `npm run check` checks TypeScript without emitting files.
+- `node --import tsx --test test/formats.test.js` runs one test file.
+- `make test` checks types and runs all `test/*.test.js` files.
+- `make build` bundles the UI. `make desktop` builds the host desktop app.
+
+## Testing and contributions
+
+Add Node.js tests in `test/*.test.js` and small audio samples in
+`test/fixtures/`. For metadata work, cover successful extraction, empty
+directories, missing tags and unreadable files as applicable.
+
+Use short imperative commit subjects. In pull requests, describe behavior
+changes, link related issues and list verification commands and results.
+Include sample input and expected output for metadata changes.
+
+## Local session metrics
+
+Codex's SessionEnd hook updates the Git-ignored `.audiator-usage/sessions.md`.
+Use a descriptive session title for the feature. The report uses the local
+Codex thread title as a label and counts main-thread tokens only. Resuming
+the same session updates its row. Never commit the report or its database.

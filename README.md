@@ -2,7 +2,7 @@
 
 Audiator manages local music folders and mounted USB players. Listen to tracks and edit MP3 and FLAC tags in a [desktop window](#desktop-builds) or use the browser during development.
 
-[Getting started](#getting-started) · [Playlists](#playlists) · [MP3 conversion](#find-and-convert-non-mp3-files) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [AGPL-3.0](LICENSE)
+[Getting started](#getting-started) · [Collections](#collections) · [Playlists](#playlists) · [MP3 conversion](#find-and-convert-non-mp3-files) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [AGPL-3.0](LICENSE)
 
 ## Why Audiator exists
 
@@ -33,6 +33,19 @@ Audiator opens in your browser. Run `make start` for subsequent sessions. Press 
 
 **Saving changes the original files in place.** Audiator keeps no backups and has no undo. If you want to experiment first, use a copy of an album.
 
+## Collections
+
+Use a NAS as the main collection and compare it with a smaller SD card. Mount the network share in Finder or File Explorer first. Audiator reads the mounted folder and stores the index on your computer.
+
+1. Open **Collections → Add folder or drive**. Select the NAS music folder and set it as **Source**. Click **Index**. New tracks appear during indexing. Cancelling preserves the last completed snapshot.
+2. Add an SD card and select it under **Compare with**. Index the card. A saved Library health scan can provide the initial track list. A **Partial index** may omit unopened folders.
+3. Check **Source only** for tracks missing from the card, **Card only** for the reverse and **Differences** for changed tags, paths or quality. **Missing artists** and **Missing albums** use the source’s tags. Swap the collections with **⇄** to reverse the comparison.
+4. Select tracks, artists or albums to estimate whether the original files would fit. The estimate assumes every selected file is added at its current size. Collections does not copy or delete music.
+
+Tracks are paired once, first by relative path without the extension and then by artist and non-generic title. Known durations must agree within two seconds. For example, a reorganized MP3 can match a NAS FLAC and appear under **Differences**. These are likely matches. Use Duplicate Manager for listening and acoustic comparison.
+
+**Offline use.** Choose **Source tracks** to browse folders and search the saved index by title, artist, album, genre or path. Select tracks and open **Source playlists** to create, add, remove or reorder entries locally. Reconnect and click **Refresh** before **Verify and download M3U**. Missing files block export. Use **Reindex** after changing a collection outside Audiator. If a mount path changes, select it again through **Add folder or drive**. Snapshot reuse depends on a matching filesystem identity.
+
 ## Library health
 
 Choose **Library health** beside the selected path, then **Scan library**. This checks unopened folders too. To compare two collections, enable **Compare another drive or folder** and select a separate location. The dashboard shows volume usage and combined counts. Click a check to see the affected tracks, or the track count to see everything. The first completed scan enables automatic health updates for that library.
@@ -55,6 +68,16 @@ The health percentage counts tracks with no flagged issues. Checks include missi
 - **Acoustic** uses FFmpeg locally to compare spectral fingerprints of up to 24 seconds from tracks of similar duration. It can find renamed or re-encoded copies. Different recordings with shared passages can match, and edits may be missed.
 
 Review the paths, formats and quality before deciding what to keep. Lossless and bitrate labels are hints about the file format. The scan never deletes or modifies music. It caches results in SQLite for unchanged files. Uncheck acoustic matching for a faster first pass.
+
+## Tag cleanup
+
+Select an artist or album folder and click **Suggest genre online**. Check the names, then search MusicBrainz by artist or album. Only the search names and selected MusicBrainz ID go online. Pick a genre to preview it before saving. For an artist folder without tracks, open a child album and click **Artist suggestion** to use your pick.
+
+Open **Tag cleanup** to review artists, albums and genres by physical folder. A warning count includes folders below that branch. Turn on **Only missing or mixed tags** to narrow the tree. Index the drive under **Collections** to include unopened albums.
+
+Select a folder to load its tracks. Click a spelling to use it, choose **From folder** for a suggested name, or type a correction. **Select missing** under a field selects only tracks missing that field. For a compilation, leave Artist blank to preserve each performer.
+
+Review the before and after values, then confirm **Save tags**. Only changed, selected MP3 and FLAC tracks directly inside the folder are updated. Subfolders are excluded. Writes are in place without backups.
 
 ## Duplicate Manager
 
@@ -157,7 +180,7 @@ Open **Playlists** to play a list, change track order with the arrows, rename th
 
 **Import M3U** reads UTF-8 M3U or M3U8 files with paths relative to the selected library root. Sync the library first to load all tracks. Review skipped entries before importing.
 
-**Download M3U** saves a UTF-8 playlist. Put the downloaded file at the root of the selected music folder so its relative paths resolve. For **M0 Pura** import, create `_explaylist_data` at the microSD card root and put the `.m3u` there. For paths relative to this folder, change the leading `./` to `../` when music is organized from the card root. Run **Import Playlist** on the player. If tracks are missing, compare paths with a playlist exported by the player. Device path handling remains unverified.
+**Download M3U** saves a UTF-8 playlist. Put the downloaded file at the root of the selected music folder so its relative paths resolve. For **M0 Pura** import, select the microSD card root as the library and use **M0 Pura M3U**. This writes UTF-8 paths such as `A:/SLIPKNOT/Album/Song.mp3`. Copy the download into `_explaylist_data` at the card root and run **Import Playlist** on the player. Hardware verification is pending.
 
 ## Organize by album
 

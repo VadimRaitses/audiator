@@ -10,15 +10,7 @@ interface Release {
 
 export async function searchCovers(query:string) {
   if (typeof query!=='string' || !query.trim() || query.length>250) throw Error('Enter an artist or album.')
-  if (Date.now()<nextSearch) throw Error('Wait a second before searching again.')
-  nextSearch = Date.now()+1000
-  const url = new URL('https://musicbrainz.org/ws/2/release-group')
-  url.search = new URLSearchParams({query,fmt:'json',limit:'12'}).toString()
-  const response = await fetch(url,{headers,signal:AbortSignal.timeout(12000)}).catch(()=>{
-    throw Error('Cannot reach MusicBrainz. Check your connection or browse local photos.')
-  })
-  if (!response.ok) throw Error('MusicBrainz search is unavailable. Try again later.')
-  const data = await response.json()
+  const data=await musicBrainz('release-group',{query,limit:'12'})
   const groups:Release[] = data['release-groups']
   releases.clear()
   for (const group of groups) releases.add(group.id)
@@ -55,4 +47,24 @@ export async function onlinePicture(id:string) {
     return {type,bytes:Buffer.concat(chunks)}
   }
   throw Error('Cover unavailable')
+}
+
+const responses=new Map<string,{until:number,data:Record<string,any>}>()
+export async function musicBrainz(endpoint:string,params:Record<string,string>) {
+  const url=new URL('https://musicbrainz.org/ws/2/'+endpoint)
+  url.search=new URLSearchParams({...params,fmt:'json'}).toString()
+  const cached=responses.get(url.href)
+  if (cached && cached.until>Date.now()) return cached.data
+  const start=Math.max(Date.now(),nextSearch)
+  nextSearch=start+1050
+  const delay=start-Date.now()
+  if (delay>0) await new Promise(resolve=>setTimeout(resolve,delay))
+  const response=await fetch(url,{headers,redirect:'error',signal:AbortSignal.timeout(12000)}).catch(()=>{
+    throw Error('Cannot reach MusicBrainz. Check your connection and try again.')
+  })
+  if (!response.ok) throw Error('MusicBrainz is unavailable. Try again later.')
+  const data=await response.json()
+  if (responses.size>=100) responses.delete(responses.keys().next().value!)
+  responses.set(url.href,{until:Date.now()+3600000,data})
+  return data
 }

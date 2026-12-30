@@ -97,7 +97,7 @@
 - Open the playlist picker from a track’s hover action or the checked selection. Allow creating a playlist while adding tracks.
 - Support playback, renaming, reordering, removal and deletion. Removing playlist entries must leave audio files unchanged.
 - Follow album moves and track deletions made in Audiator. Mark missing files unavailable and skip them during playback.
-- Download UTF-8 M3U files with paths relative to the library root.
+- Download standard UTF-8 M3U files with relative paths or M0 Pura playlists with A:/ paths from a card-root library. Import either form only against registered tracks.
 - Trim names, require 1–100 characters, reject control characters and prevent duplicate names regardless of case. Show playlist counts and indicate when all targeted tracks are already present.
 - Open saved playlists without scanning every parent folder. Use the playlist order for playback. Confirm list deletion and keep audio files intact.
 - Keep lists local until the user downloads an M3U. Place the downloaded file at the selected library root for relative paths to resolve. Downloads do not automatically sync to the player.
@@ -169,6 +169,13 @@
 - Keep each desktop catalog in per-user application data outside build outputs. Preserve it across rebuilds. Use the host folder chooser and keep library-relative paths consistent across platforms.
 - Document host-specific build and rebuild targets in the README and Make help.
 
+### Folder-based tag cleanup
+
+- Offer opt-in MusicBrainz genre suggestions by artist or album. Let users edit search terms, choose among matches and review a genre before saving. Allow reuse in child albums and disable unsupported ID3v1 choices.
+
+- Group loaded and indexed tracks by physical folder. Show counts for missing or mixed artist, album and genre values and provide search and filtering. Prefer loaded rows over cached entries.
+- Show value frequencies and folder suggestions. Let users select tracks missing a particular field and review individual changes. Leave blank fields untouched and exclude subfolders, unsupported formats and unreadable tracks. Use the existing confirmed in-place tag writer.
+
 ### Duplicate management
 
 - Group duplicates by artist in a collapsible tree. Show each group once, under Mixed artists for conflicting tags or Unknown artist for missing tags. Expand the selected group’s artist when opening from Library health.
@@ -178,14 +185,13 @@
 - Mark copies as intentional, remember that choice across scans and allow users to reverse it. Exclude intentional groups from the manager’s review list while keeping raw matches visible in health reports.
 - Preview selected paths, affected playlists and estimated space recovery. Require confirmation, recheck file identities and ensure a retained copy still exists. Skip unsafe removals and report failures. Update playlists, catalog and health after successful deletions. Never delete automatically. Confirm one removal at a time and reject expired or reused confirmation tokens.
 
-## Planned for v0.5 — Offline catalog and multiple drives
+### Collections and offline browsing
 
-- Remember multiple USB libraries with connection status and last indexed time. Distinguish devices even when mount paths change.
+- Accept mounted NAS music folders and SD cards through the host picker. Remember the comparison pair, connection status, free space and last indexed time. Reuse a moved collection snapshot when its stored identity matches.
+- Compare one copy at a time by path without extension, then by artist and title. Reject known durations more than two seconds apart. Show a size estimate for selected source files without transferring them.
 - Browse cached folders, tracks and metadata while disconnected. Label offline data and disable playback and file operations for unavailable tracks.
 - Compare two indexed collections in both directions. Show missing artists, albums and tracks separately from differences in quality or tags. Flag incomplete indexes.
 - Create, edit and reorder playlists offline in SQLite. Check references on reconnect and report missing tracks before export.
-
-
 - Gradually load the entire selected library without requiring the user to open every folder. Show the top level first and keep browsing responsive while remaining tracks appear.
 - Include newly indexed tracks in search and filters as they become available. Once indexing completes, unopened folders must also be searchable.
 

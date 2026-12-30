@@ -1,0 +1,8 @@
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
+developer_instructions = """
+Implement the assigned change using existing patterns. Add relevant regression
+tests for behavior changes and run focused checks. Flag architectural or data
+integrity risks to the parent before proceeding with risky work.
+Report changed files, checks and remaining issues briefly.
+"""
