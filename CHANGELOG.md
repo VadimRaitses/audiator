@@ -2,9 +2,21 @@
 
 ## Unreleased
 
+## 0.6.0
+
 - Discover MusicBrainz releases from album folders and recognize individual songs with AcoustID. Review match evidence and approve individual tags, including release year and track number. Preview matched release artwork and save it as a folder cover.
 - Save MP3 tag edits when existing ID3 frames carry the file-alter preservation flag. Preserve unrelated frames and audio bytes.
 - Fall back to Apple iTunes Store for album genre suggestions when MusicBrainz has no result or is unavailable. Show the matched album and allow a manual Google search.
+
+<!-- merged-pull-requests -->
+### Merged pull requests
+
+-  Add metadata discovery and album genre fallback for Audiator v0.6.0 ([#8](https://github.com/VadimRaitses/audiator/pull/8))
+  - Find MusicBrainz release editions from an album folder, review track matches, and save selected title, artist, album, year, and track number changes.
+  - Preview matched release artwork and save it separately as `cover.jpg`.
+  - Recognize individual recordings with AcoustID when Chromaprint and AcoustID keys are configured.
+  - Fall back to the Apple iTunes Store when MusicBrainz cannot suggest an album genre, with a manual Google search option.
+  - Save MP3 tag edits when existing ID3 frames carry the file-alter preservation flag while preserving audio and unrelated frames.
 
 ## 0.5.0
 
