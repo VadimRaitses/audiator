@@ -1,7 +1,7 @@
 import { displayLegacyTags } from './id3v1'
 import { healthIdentity } from './volume'
 import { HealthWatch } from './health-watch'
-import { beginScan, cachedEntries, checkpoint, clearScan, pendingScan, members, publish, settings, savedReport, offlineReport } from './health-store'
+import { beginScan, cachedEntries, checkpoint, clearScan, pendingScan, members, publish, settings, savedReport, offlineReport, reusableHealthLocation } from './health-store'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import fs from 'node:fs/promises'
@@ -161,6 +161,10 @@ function within(root:string,file:string) {
   return !path.isAbsolute(relative) && relative.split(path.sep)[0]!=='..'
 }
 
+function sameStampAfterRemount(before:string,after:string) {
+  return before.slice(before.indexOf(','))===after.slice(after.indexOf(','))
+}
+
 export async function scanHealth(current:Library,roots:string[],deep:boolean,status:HealthProgress,signal:AbortSignal,changes?:Changes) {
   const {db} = current
   const prior = members(current)
@@ -177,7 +181,7 @@ export async function scanHealth(current:Library,roots:string[],deep:boolean,sta
   check()
   if (!changes) beginScan(current,roots,deep)
   const staged:Entry[]=[]
-  const locations=new Map<string,{identity:string,old?:string}>()
+  const locations=new Map<string,{identity:string,device:number,old?:string}>()
   const branches = new Set(changes?.branches)
   const directories = new Set(changes?.directories)
   for (const root of roots) {
@@ -185,11 +189,12 @@ export async function scanHealth(current:Library,roots:string[],deep:boolean,sta
     try {
       const stats = await fs.statfs(root)
       if (!changes || changes.reconnect) {
+        const mount=await fs.lstat(root)
         const identity=await healthIdentity(root)
+        const currentMount=await fs.lstat(root)
         check()
-        if (identity) {
-          const old=db.prepare('SELECT root FROM health_locations WHERE identity=?').get(identity)?.root
-          locations.set(root,{identity,old:old && old!==root ? String(old) : undefined})
+        if (identity && mount.dev===currentMount.dev && mount.ino===currentMount.ino) {
+          locations.set(root,{identity,device:mount.dev,old:reusableHealthLocation(db,root,identity)})
         }
       }
       volumes.push({root,total:stats.blocks*stats.bsize,free:stats.bfree*stats.bsize})
@@ -309,6 +314,15 @@ export async function scanHealth(current:Library,roots:string[],deep:boolean,sta
   const put = db.prepare('INSERT OR REPLACE INTO health_cache VALUES (?,?,?,?,?)')
   status.phase = 'Reading tags and comparing files'
   const work = entries.filter(e=>!e.data || (!e.hash && !e.data.error && (sizes.get(e.bytes) || 0)>1))
+  // Background updates keep existing fingerprint coverage for unchanged files.
+  // An explicit deep scan can still fill gaps in an older report.
+  const unchanged=changes && new Set(entries.filter(entry=>{
+    const old=prior.get(entry.file)
+    if (!old || old.data?.error) return false
+    if (old.key===entry.key) return true
+    return sameStampAfterRemount(old.key,entry.key) && [...locations].some(([root,location])=>
+      location.old===root && location.identity.startsWith('uuid:') && entry.key.startsWith(location.device+',') && within(root,entry.file))
+  }).map(entry=>entry.file))
   status.total=work.length
   status.done=0
   for (const entry of work) {
@@ -316,15 +330,14 @@ export async function scanHealth(current:Library,roots:string[],deep:boolean,sta
     const {file,key,bytes} = entry
     let cached = get.get(file,key)
     const exact=!!cached
-    if (!cached) for (const [root,{identity,old}] of locations) {
+    if (!cached) for (const [root,{identity,old,device}] of locations) {
       if (!old || !within(root,file)) continue
       const candidate=previousFile.get(path.join(old,path.relative(root,file)))
       if (!candidate) continue
       // A remount can change the device number. Require the same volume UUID
       // and all remaining stamp fields before trusting the cached recording.
       const priorKey=String(candidate.stamp)
-      if (priorKey===key || (identity.startsWith('uuid:') &&
-          priorKey.slice(priorKey.indexOf(','))===key.slice(key.indexOf(',')))) cached=candidate
+      if (priorKey===key || (identity.startsWith('uuid:') && key.startsWith(device+',') && sameStampAfterRemount(priorKey,key))) cached=candidate
     }
     try {
       if (exact && cached?.facts && (cached.hash || sizes.get(bytes)===1)) {
@@ -351,25 +364,24 @@ export async function scanHealth(current:Library,roots:string[],deep:boolean,sta
   }
   if (deep) {
     const byTime = entries.filter(e=>e.data?.duration).sort((a,b)=>a.data!.duration!-b.data!.duration!)
-    const candidates = byTime.filter((e,i)=>[byTime[i-1],byTime[i+1]].some(n=>n && Math.abs(n.data!.duration!-e.data!.duration!)<=2))
+    const candidates = byTime.filter((e,i)=>e.print==null && !unchanged?.has(e.file) &&
+      [byTime[i-1],byTime[i+1]].some(n=>n && Math.abs(n.data!.duration!-e.data!.duration!)<=2))
     status.phase='Comparing acoustic fingerprints'
     status.done=0
     status.total=candidates.length
     const update = db.prepare('UPDATE health_cache SET fingerprint=? WHERE file=? AND stamp=?')
     for (const entry of candidates) {
       check()
-      if (entry.print==null) {
-        try {
-          const print = await fingerprint(entry.file,entry.data!.duration!,signal)
-          check()
-          if ((await stamp(entry.file)).key!==entry.key) throw Error('File changed')
-          entry.print = print
-          update.run(print,entry.file,entry.key)
-        } catch (error) {
-          check()
-          if ((error as NodeJS.ErrnoException).code==='ENOENT' && (error as NodeJS.ErrnoException).path==='ffmpeg') { missingFfmpeg=true; break }
-          printErrors++
-        }
+      try {
+        const print = await fingerprint(entry.file,entry.data!.duration!,signal)
+        check()
+        if ((await stamp(entry.file)).key!==entry.key) throw Error('File changed')
+        entry.print = print
+        update.run(print,entry.file,entry.key)
+      } catch (error) {
+        check()
+        if ((error as NodeJS.ErrnoException).code==='ENOENT' && (error as NodeJS.ErrnoException).path==='ffmpeg') { missingFfmpeg=true; break }
+        printErrors++
       }
       status.done++
     }

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Restore duplicate playback and keep selection while a remounted drive’s matches are rechecked.
+- Open duplicate copies’ folders, review groups that share a folder, and keep the review there after removing a copy.
+- Play tracks from the current folder directly in Tag cleanup.
+- Save selected MP3 tag edits when two verified ID3 tags precede the audio. Keep both tags and preserve unrelated frames.
+- Create rule-based smart playlists with saved filters, optional random selection and M3U export.
+- Preview and apply metadata-based naming templates for checked tracks and entire album folders.
+- Browse loaded albums in an artwork grid that opens their tracks in Music library.
+- Drag audio files or folders into Music library to copy them into the selected folder without replacing existing files.
+
 ## 0.6.0
 
 - Discover MusicBrainz releases from album folders and recognize individual songs with AcoustID. Review match evidence and approve individual tags, including release year and track number. Preview matched release artwork and save it as a folder cover.

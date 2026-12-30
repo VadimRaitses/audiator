@@ -1,4 +1,5 @@
 import { playlists } from './playlists'
+import { initSmartPlaylists } from './smart-playlists'
 import type { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
 import type { Library } from './state'
@@ -6,8 +7,26 @@ import type { LibraryView, Suggestions, Track } from '../model'
 
 export function cacheTrack({db,root}:Library, {id,...metadata}:Track) {
   const dir = path.posix.dirname(metadata.name)
+  const indexedAt = Date.now()
   db.prepare('INSERT OR REPLACE INTO catalog VALUES (?,?,?,?)')
-    .run(root,dir==='.'?'':dir,metadata.name,JSON.stringify(metadata))
+    .run(root,dir==='.'?'':dir,metadata.name,JSON.stringify({...metadata,indexedAt}))
+  db.prepare('INSERT OR IGNORE INTO catalog_track_dates(root,name,added) VALUES(?,?,?)')
+    .run(root,metadata.name,indexedAt)
+}
+
+export function cacheFolderArtwork({db,root,rows}:Library,folder:string) {
+  db.prepare("UPDATE catalog SET metadata=json_set(metadata,'$.hasArtwork',json('true')) WHERE root=? AND folder=?")
+    .run(root,folder)
+  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='collection_tracks'").get()) {
+    const prefix = folder ? folder+'/' : ''
+    db.prepare(`UPDATE collection_tracks SET metadata=json_set(metadata,'$.hasArtwork',json('true'))
+      WHERE root=? AND substr(name,1,length(?))=? AND instr(substr(name,length(?)+1),'/')=0`)
+      .run(root,prefix,prefix,prefix)
+  }
+  for (const row of rows) {
+    const parent = path.posix.dirname(row.name)
+    if ((parent==='.' ? '' : parent)===folder) row.hasArtwork = true
+  }
 }
 
 export function view(current:Library, rows=current.rows): LibraryView {
@@ -39,6 +58,7 @@ export function loadFolders(db:DatabaseSync, root:string) {
     db.exec(`CREATE TABLE IF NOT EXISTS playlists (
       root TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,paths TEXT NOT NULL,
       PRIMARY KEY(root,id))`)
+    initSmartPlaylists(db)
     const saved = db.prepare('SELECT state FROM trees WHERE root=?').get(root)
     return new Map(saved ? JSON.parse(String(saved.state)) as [string,boolean][] : [])
 }
@@ -94,4 +114,18 @@ export function storeBranch(current:Library, relative:string, rows:Track[]) {
     db.exec('ROLLBACK')
     throw error
   }
+}
+
+export function storeDirectories(current:Library, directories:Map<string,Track[]>) {
+  const {db,root} = current
+  db.exec('BEGIN')
+  try {
+    storeFolder(current,'')
+    const remove = db.prepare('DELETE FROM catalog WHERE root=? AND folder=?')
+    for (const [relative,rows] of directories) {
+      remove.run(root,relative)
+      for (const row of rows) if (row.id) cacheTrack(current,row)
+    }
+    db.exec('COMMIT')
+  } catch (error) { db.exec('ROLLBACK'); throw error }
 }

@@ -1,9 +1,14 @@
 import type { AppleGenreMatch, DiscoveryAction, DiscoveryEdit, DiscoveryResult, GenreMatch } from '../model'
 import type { CollectionAction, CollectionResult, DuplicateAction, DuplicateResult, HealthProgress, Artwork, FileInfo, PlaylistAction, PlaylistResult } from '../model'
 import type { LibraryView, SaveResult, Patch, Suggestions, AlbumPlan, AlbumMove, OtherFile, ConversionResult } from '../model'
+import type { OrganizationRequest, OrganizationResult } from '../organization'
 
-async function post<T>(action:string, body:object = {}):Promise<T> {
-  const token = document.querySelector<HTMLMetaElement>('meta[name=token]')!.content
+function requestToken() {
+  return document.querySelector<HTMLMetaElement>('meta[name=token]')!.content
+}
+
+async function post<T>(action:string, body:object = {}, busyRetries=0):Promise<T> {
+  const token = requestToken()
   while (true) {
     const response = await fetch('/'+action, {
       method:'POST', headers:{'X-Token':token}, body:JSON.stringify(body)
@@ -16,6 +21,11 @@ async function post<T>(action:string, body:object = {}):Promise<T> {
     }
     if ((action === 'restore' || action === 'collections') && data.busy) {
       await new Promise(resolve => setTimeout(resolve,300))
+      continue
+    }
+    if (data.busy && busyRetries>0) {
+      busyRetries--
+      await new Promise(resolve=>setTimeout(resolve,250))
       continue
     }
     if (action==='collections' && data.error==='Unknown endpoint')
@@ -31,7 +41,8 @@ async function post<T>(action:string, body:object = {}):Promise<T> {
 
 export const api = {
   collections:(action:CollectionAction)=>post<CollectionResult>('collections',{action}),
-  duplicates:(session:string,action:DuplicateAction)=>post<DuplicateResult>('duplicates',{session,action}),
+  duplicates:(session:string,action:DuplicateAction)=>post<DuplicateResult>('duplicates',{session,action},
+    action.kind==='list' || action.kind==='inspect' ? 8 : 0),
   savedHealth:(session:string,known?:number)=>post<HealthProgress>('health',{session,action:'latest',known}),
   health:(session:string,action:'start'|'status'|'cancel',deep=false,compare=false)=>
     post<HealthProgress>('health',{session,action,deep,compare}),
@@ -59,6 +70,16 @@ export const api = {
   albums: (session:string, relative:string) => post<AlbumPlan>('albums',{session,relative}),
   moveAlbums: (session:string, relative:string, moves:AlbumMove[]) =>
     post<{library:LibraryView,moved:number,errors:string[]}>('move-albums',{session,relative,moves}),
+  organize: (session:string,action:OrganizationRequest)=>post<OrganizationResult>('organize',{session,action}),
+  importTrack: async (session:string,relative:string,name:string,file:File):Promise<{directory:string}>=>{
+    const params = new URLSearchParams({session,relative,name,size:String(file.size)})
+    const response = await fetch('/import-track?'+params,{method:'POST',headers:{'X-Token':requestToken()},body:file})
+    if (!response.ok) throw Error('Server unavailable. Refresh the page.')
+    const result = await response.json()
+    if (result.error) throw Error(result.error)
+    return result
+  },
+  refreshImported: (session:string,directories:string[])=>post<LibraryView>('import-refresh',{session,directories}),
   sync: (session:string, relative:string) => post<LibraryView>('sync',{session,relative}),
   deleteTrack: (session:string,id:string) =>
     post<{warning?:string, suggestions?:Suggestions}>('delete',{session,id}),

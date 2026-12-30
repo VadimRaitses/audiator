@@ -119,6 +119,54 @@ test('a second drive copy can be removed after review without touching the first
   assert.deepEqual(latestHealth().report.rows.map(r=>r.path),[remove])
 })
 
+test('open folder uses the verified folder of a copy on its own drive',async t=>{
+  const {key,keep,roots}=await setup(t)
+  const calls=[]
+  const open=async dir=>{calls.push(dir);return {opened:true}}
+  await assert.rejects(duplicates({kind:'open-folder',key,copy:'/some/other/song.mp3'},open),/indexed copy/)
+  await assert.rejects(duplicates({kind:'open-folder',key,copy:path.join(roots[1],'other.mp3')},open),/indexed copy/)
+  assert.deepEqual(await duplicates({kind:'open-folder',key,copy:keep},open),{opened:true})
+  fs.appendFileSync(keep,'changed')
+  await assert.rejects(duplicates({kind:'open-folder',key,copy:keep},open),/changed/)
+  assert.deepEqual(calls,[path.dirname(keep)])
+  assert.ok(fs.existsSync(keep))
+})
+
+test('a stale duplicate can be played with its current stamp while deletion waits for verification',async t=>{
+  const {key,remove,keep,preview}=await setup(t)
+  const {updated}=await duplicates({kind:'list'})
+  assert.equal((await duplicates({kind:'list',known:updated})).groups,undefined)
+  fs.appendFileSync(remove,'changed')
+  const {copies,updating}=await duplicates({kind:'inspect',key})
+  const live=copies.find(copy=>copy.path===remove)
+  assert.equal(live.stale,true)
+  assert.equal(comparisonAudio.get(live.audio).file,remove)
+  assert.equal(comparisonAudio.get(live.audio).before.key,await require('../src/server/state').stamp(remove).then(value=>value.key))
+  assert.ok(!copies.find(copy=>copy.path===keep).stale)
+  assert.equal(updating,true)
+  await assert.rejects(preview(),/Copy changed/)
+  assert.ok(fs.existsSync(remove))
+  await flushHealth(active())
+  const refreshed=await duplicates({kind:'list',known:updated})
+  assert.ok(refreshed.updated>updated)
+  assert.ok(Array.isArray(refreshed.groups))
+})
+
+test('removal keeps the surviving group or continues in the folder under review',()=>{
+  const {copyFolder,removalLocation}=require('../src/ui/DuplicateManager')
+  const removed='/Drive A/Album/Track.mp3', kept='/Drive B/Album/Track.mp3'
+  const group=(key,...paths)=>({key,rows:paths.map(path=>({path}))})
+  const unrelated=group('top','/Other/A.mp3','/Other/B.mp3')
+  const surviving=group('new-key',kept,'/Drive C/Track.mp3')
+  assert.deepEqual(removalLocation([unrelated,surviving],'',removed,kept),{key:'new-key',folder:''})
+  assert.deepEqual(removalLocation([unrelated,surviving],'/Drive A/Album',removed,kept),{key:'',folder:'/Drive A/Album'})
+  assert.deepEqual(removalLocation([unrelated],'',removed,kept),{key:'',folder:'/Drive A/Album'})
+  assert.deepEqual(removalLocation([unrelated],'/Drive B/Album',removed,kept),{key:'',folder:'/Drive B/Album'})
+  assert.equal(copyFolder('X:\\Album\\Track.mp3'),'X:\\Album')
+  assert.equal(copyFolder('X:\\Track.mp3'),'X:\\')
+  assert.equal(copyFolder('/Track.mp3'),'/')
+})
+
 test('artist tree groups equivalent tags once and opens the selected track branch',()=>{
   const {artistTree,ArtistList}=require('../src/ui/DuplicateManager')
   const group=(key,title,...artists)=>({key,rows:artists.map(artist=>({artist,title}))})

@@ -28,7 +28,8 @@ function readSize(b:Buffer, sync:boolean) {
 export function tagLength(header:Buffer) {
   if (header.toString('latin1',0,3) !== 'ID3')
     throw Error('No existing ID3v2 tag. Cannot add one without moving audio.')
-  if (![3,4].includes(header[3]) || header[4] || header[5])
+  const unsynchronised = header[3]===4 && header[5]===0x80
+  if (![3,4].includes(header[3]) || header[4] || (header[5] && !unsynchronised))
     throw Error('Unsupported ID3 version or flags')
   return 10 + readSize(header.subarray(6,10),true)
 }
@@ -54,6 +55,10 @@ export function edit(data:Buffer, patch:Patch) {
   const version = data[3]
   const end = tagLength(data)
   if (end !== data.length) throw Error('Invalid ID3 length')
+  // Some v2.4 writers set the tag-wide flag even on plain text frames.
+  // Without FF there can be no sync escapes. New v2.4 text is UTF-8.
+  if (data[5]===0x80 && data.includes(0xff,10))
+    throw Error('Unsupported ID3 unsynchronisation. File unchanged.')
   const frames:Buffer[] = []
   const yearId = version===3 ? 'TYER' : 'TDRC'
   const changes = new Map(Object.entries(patch).map(([key, value]) => [key==='year' ? yearId : fields[key], value]))

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { active } from './library'
+import { cacheFolderArtwork } from './catalog'
 import { stamp, tracks, directPath } from './state'
 import { playlistAudio } from './playlists'
 import { isReadOnly } from './volume'
@@ -82,5 +83,7 @@ export async function saveCover(id:string,version:string|null,jpeg:string) {
     }
   } finally { await fs.rm(temp,{force:true}) }
   queueHealth(current,{directory:folder})
+  try { cacheFolderArtwork(current,path.relative(current.root,folder).split(path.sep).join('/')) }
+  catch (error) { throw Error('Cover saved. Sync the folder to refresh smart playlists.',{cause:error}) }
   return {saved:true}
 }

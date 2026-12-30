@@ -10,6 +10,10 @@ import { TitleDialog } from './TitleDialog'
 import { Playlists, PlaylistPicker, type Picker } from './Playlists'
 import { ConversionDialog } from './ConversionDialog'
 import { AlbumDialog } from './AlbumDialog'
+import { AlbumArtworkGrid } from './AlbumArtworkGrid'
+import { OrganizationDialog } from './OrganizationDialog'
+import type { OrganizationResult } from '../organization'
+import { TrackImport, type TrackImportFile } from './TrackImport'
 import { DeleteDialog } from './DeleteDialog'
 import { Player } from './Player'
 import { ThemePicker } from './ThemePicker'
@@ -32,6 +36,8 @@ const empty:LibraryView = {
 
 export function App() {
   const [tab,setTab] = useState('library')
+  const [libraryView,setLibraryView] = useState<'tracks'|'artwork'>('tracks')
+  const [organizing,setOrganizing] = useState(false)
   const usb = tab==='usb'
   const [picker,setPicker] = useState<Picker|null>(null)
   const [playlistId,setPlaylistId] = useState<string>()
@@ -57,6 +63,7 @@ export function App() {
 
   const checked = new Set(ids)
   const selected = visible.filter(row => row.id && checked.has(row.id))
+  const selectedFolder = selection.branch.reduce((node,key)=>node?.children.get(key),tree as typeof tree | undefined)?.relative ?? ''
 
   const unsupportedTags = selected.some(row=>!editableTags(row.name))
 
@@ -127,9 +134,10 @@ export function App() {
     catch { setProblem('Browser storage unavailable. Drafts cannot survive refresh.') }
   },[session,selection])
 
-  function playlist(action:PlaylistAction) {
+  async function playlist(action:PlaylistAction) {
     setPicker(null)
-    return run('Updating playlists…',async()=>{
+    let saved = false
+    await run('Updating playlists…',async()=>{
       const result = await api.playlist(session,action)
       setLibrary(previous=>({...previous,playlists:result.lists}))
       setStatus('')
@@ -141,14 +149,16 @@ export function App() {
           const added = new Set(action.tracks)
           setPlaylistRows(rows.filter(row=>row.id && added.has(row.id)))
         }
-      } else if (action.kind==='open') {
+      } else if (action.kind==='open' || action.kind==='create-smart' || action.kind==='update-smart') {
         setPlaylistRows(result.rows || [])
         setPlaylistId(result.id)
       } else if (action.kind==='delete') {
         setPlaylistId(undefined)
         setPlaylistRows([])
       }
+      saved = true
     })
+    return saved
   }
 
   function openPlaylists() {
@@ -185,21 +195,58 @@ export function App() {
   function sync(relative:string) {
     return run('Syncing '+(relative || 'library')+'…',async()=>{
       const result = await api.sync(session,relative)
-      const tree = buildTree(result.rows,result.folders)
-      let node = tree
+      adoptLibrary(result)
+      setStatus('Synced '+(relative || 'library'))
+    })
+  }
+
+  function adoptLibrary(result:LibraryView) {
+    const updatedTree = buildTree(result.rows,result.folders)
+    const valid = new Set(result.rows.map(row=>row.id))
+    setSelection(current=>{
+      let node = updatedTree
       const branch:string[] = []
-      for (const key of selection.branch) {
+      for (const key of current.branch) {
         const child = node.children.get(key)
         if (!child) break
         branch.push(key)
         node = child
       }
-      const valid = new Set(result.rows.map(row=>row.id))
-      const titles = Object.fromEntries(Object.entries(selection.titles).filter(([id])=>valid.has(id)))
-      setSelection(navigate(selection,{branch,titles,ids:ids.filter(id=>valid.has(id))}))
-      setLibrary(result)
-      setStatus('Synced '+(relative || 'library'))
+      const titles = Object.fromEntries(Object.entries(current.titles).filter(([id])=>valid.has(id)))
+      return navigate(current,{branch,titles,ids:current.ids.filter(id=>valid.has(id))})
     })
+    setLibrary(result)
+  }
+
+  function importTracks(files:TrackImportFile[]) {
+    return run('Copying audio into the library…',async()=>{
+      const directories = new Set<string>()
+      const errors:string[] = []
+      let imported = 0
+      for (const {file,name} of files) {
+        setStatus(`Copying ${imported+errors.length+1} of ${files.length} · ${name}`)
+        try {
+          const result = await api.importTrack(session,selectedFolder,name,file)
+          directories.add(result.directory)
+          imported++
+        } catch (error) { errors.push(`${name}: ${error instanceof Error ? error.message : String(error)}`) }
+      }
+      if (directories.size) {
+        try { adoptLibrary(await api.refreshImported(session,[...directories])) }
+        catch (error) { errors.push(`Files copied. Sync the destination folder to reload them. ${error instanceof Error ? error.message : String(error)}`) }
+        setHealthReport(undefined)
+      }
+      setStatus(`Imported ${imported} of ${files.length} ${files.length===1?'file':'files'}.`)
+      if (errors.length) setProblem(errors.join('\n'))
+    })
+  }
+
+  function finishOrganization(result:Extract<OrganizationResult,{kind:'applied'}>) {
+    setOrganizing(false)
+    adoptLibrary(result.library)
+    setHealthReport(undefined)
+    setStatus(`${result.moved} ${result.moved===1?'track':'tracks'} organized.`)
+    if (result.errors.length) setProblem(result.errors.join('\n'))
   }
 
   function showInfo(row:Track) {
@@ -348,7 +395,8 @@ export function App() {
     })
   }
 
-  return <main>
+  return <main onDragOver={event=>{if (event.dataTransfer.types.includes('Files')) event.preventDefault()}}
+    onDrop={event=>{if (event.dataTransfer.types.includes('Files')) event.preventDefault()}}>
     <fieldset disabled={busy}>
       <div className="shell">
         <header>
@@ -389,12 +437,19 @@ export function App() {
           {tab==='library' && <Player session={session} key={JSON.stringify([session,selection.branch,ids.length===1 ? ids[0] : null])}
             rows={visible} startId={ids.length===1 ? ids[0] : undefined} report={setProblem}/>}
           {library.readOnly && <small role="alert"><strong>Read-only drive.</strong> Saving disabled. See USB management for help.</small>}
+          {tab==='library' && session && !library.readOnly && <TrackImport key={JSON.stringify([session,selectedFolder])}
+            folder={selectedFolder} disabled={busy} submit={importTracks}/>}
           <div className="track-tools">
             <Filters rows={rows} count={visible.length} value={selection} change={change}/>
             <div className="selection-tools">
+            <div className="library-view-switch" role="group" aria-label="Library display">
+              <button type="button" aria-pressed={libraryView==='tracks'} onClick={()=>setLibraryView('tracks')}>Tracks</button>
+              <button type="button" aria-pressed={libraryView==='artwork'} onClick={()=>setLibraryView('artwork')}>Album artwork</button>
+            </div>
             {candidates.length>0 && <button disabled={library.readOnly} title="Convert selected non-MP3 tracks to 320 kbps MP3"
               onClick={convertSelected}>To MP3 ({candidates.length})</button>}
             <button disabled={!selected.length || library.readOnly || unsupportedTags} onClick={()=>setReviewTitles(true)}>Titles from filenames</button>
+            <button disabled={!selected.length || library.readOnly} onClick={()=>setOrganizing(true)}>Organize files and folders</button>
             <button disabled={!selected.length} onClick={e=>setPicker({tracks:selected,anchor:e.currentTarget})}>+ Playlist</button>
             <button className="delete-track" disabled={ids.length!==1 || library.readOnly}
               title="Select one track to delete it from the drive" onClick={()=>setDeleting(selected[0])}>Delete track</button>
@@ -403,10 +458,15 @@ export function App() {
           <div className="library">
             <FolderTree openFolder={openFolder} convert={library.readOnly ? undefined : relative=>showOther(relative,'folder')} otherFolders={library.otherFolders} showOther={showOther} findOther={findOther} updatedFolders={library.updatedFolders} root={tree} loaded={loaded} branch={selection.branch}
               select={branch=>change({branch})} toggle={toggle} sync={sync} organize={library.readOnly ? undefined : previewAlbums}/>
-            <TrackTable showInfo={showInfo} tryFix={row=>tryFix(row)} rows={visible} ids={ids} select={ids=>change({ids})}
+            {libraryView==='artwork' && <AlbumArtworkGrid rows={visible} open={(folder,album)=>{
+              const branch = folder ? folder.split('/').map(name=>JSON.stringify(['folder',name])) : []
+              change({branch,album:album || '',ids:[]})
+              setLibraryView('tracks')
+            }}/>}
+            {libraryView==='tracks' && <TrackTable showInfo={showInfo} tryFix={row=>tryFix(row)} rows={visible} ids={ids} select={ids=>change({ids})}
               addToPlaylist={(tracks,anchor)=>setPicker({tracks,anchor})}
               readOnly={library.readOnly} remove={setDeleting}
-              useTitle={(id,title)=>change({ids:[id],titles:{...selection.titles,[id]:title}})}/>
+              useTitle={(id,title)=>change({ids:[id],titles:{...selection.titles,[id]:title}})}/>}
           </div>
           <TagEditor readOnly={library.readOnly || unsupportedTags} rows={selected.length ? selected : visible} count={ids.length} draft={selection.draft} suggestions={suggestions}
             titleDraft={ids.length===1 ? selection.titles[ids[0]] : undefined}
@@ -442,6 +502,8 @@ export function App() {
         if (refresh) sync(other.relative)
       }}/>}
     {plan && <AlbumDialog plan={plan} root={root} cancel={()=>setPlan(null)} confirm={moveAlbums}/>}
+    {organizing && <OrganizationDialog session={session} root={root} ids={ids}
+      cancel={()=>setOrganizing(false)} complete={finishOrganization}/>}
     {deleting && <DeleteDialog path={root.replace(/\/$/,'')+'/'+deleting.name}
       cancel={()=>setDeleting(null)} confirm={removeTrack}/>}
     {healthOpen && <HealthDialog duplicates={session ? group=>{setDuplicateTarget(group ? {group,updated:healthReport?.updatedAt} : undefined);setHealthOpen(false);setTab('duplicates')} : undefined} session={session} root={root} report={healthReport} setReport={setHealthReport} close={()=>setHealthOpen(false)}/>}

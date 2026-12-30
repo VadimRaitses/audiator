@@ -72,6 +72,7 @@
 - Append one ID3v1 footer on the first edit of an untagged MP3. Preserve every existing audio byte and reuse the footer for later edits.
 - Support standard ID3v2.3 and ID3v2.4 tags up to 32 MiB. Reuse padding, preserve unrelated frames and report additional space required when an edit cannot fit. Never shift the audio for a tag edit.
 - Allow the file-alter preservation flag on ID3v2.3 and ID3v2.4 frames during tag-only saves. Preserve the flag and unrelated frames.
+- For verified adjacent, populated ID3v2.3 and ID3v2.4 tags, update only the selected fields in both tags. Validate the MPEG frame boundary and verify the combined tags before committing the edit. Keep both headers, unrelated frames, and all audio in place.
 - For ID3v1, limit title, artist and album to 30 bytes each in the 128-byte footer. Restrict genre to supported standard names. Treat legacy Cyrillic decoding as an estimate.
 - Warn users to keep the drive connected. Interrupting a direct write can damage metadata.
 - Recover ID3v2.3 tags with an empty Helium2 play counter immediately followed by a HeliumID private frame. Validate the remaining frames and preserve the counter header, private data and audio when editing.
@@ -102,6 +103,7 @@
 - Trim names, require 1–100 characters, reject control characters and prevent duplicate names regardless of case. Show playlist counts and indicate when all targeted tracks are already present.
 - Open saved playlists without scanning every parent folder. Use the playlist order for playback. Confirm list deletion and keep audio files intact.
 - Keep lists local until the user downloads an M3U. Place the downloaded file at the selected library root for relative paths to resolve. Downloads do not automatically sync to the player.
+- Store smart playlist rules per library in SQLite. Match all or any artist, genre, year, bitrate, date first indexed, and artwork predicates against the indexed catalog. Support path order, a repeatable random selection with explicit reshuffle, and an optional track limit. Resolve smart playlists for playback and export their current membership without manual reordering.
 
 ### Track deletion
 
@@ -112,6 +114,11 @@
 - Preview moves for direct audio file children of a loaded writable folder using saved album tags. Let the user choose album groups before confirmation.
 - Preserve file contents and names. Skip missing tags, unsafe destinations and conflicts. Leave nested tracks untouched. Refresh the tree, playback paths and SQLite after moves.
 - Create or reuse album folders, group capitalization variants and replace reserved characters with hyphens. Show skip reasons. External playlists may require manual updates.
+- Preview configurable metadata-based paths for checked files. Support renaming a flat, checked album folder together with its artwork and sidecars. Require confirmation, keep extensions and audio intact, reject unsafe or changed paths without replacing existing files, and update Audiator playlists and indexes.
+
+### Audio import
+
+- Accept dragged audio files and folders or files chosen from disk. Confirm the target in the writable active library before copying. Retain dropped folder structure, skip unsupported audio extensions, and protect existing files from replacement. Refresh the changed directories and report failures without losing successful imports.
 
 ### Non-MP3 files and conversion
 
@@ -143,6 +150,7 @@
 ### Album artwork and music links
 
 - Show a clickable player thumbnail in the library and playlists. Prefer recognized folder artwork and use embedded pictures as a fallback.
+- Offer an album artwork grid for the loaded tracks in Music library. Apply the current filters, show a placeholder when artwork is unavailable, and open an album’s track list from its cover.
 - Preview local JPEG, PNG and WebP photos, album-folder images or optional MusicBrainz and Cover Art Archive results. Show the destination before writing. Save a proportional JPEG up to 1000 pixels per side as `cover.jpg` beside the track. Confirm replacement, reject stale previews and protect read-only volumes. Never edit audio for this action.
 - Offer a discography search on folder hover or keyboard focus. Use the shared known artist or fall back to the folder name. Only open Google on activation.
 - Link artist and album names to Google from track lists, playback, file information and health results. Include the artist in album searches when known. Leave Audiator open.
@@ -175,6 +183,7 @@
 - Offer opt-in MusicBrainz genre suggestions by artist or album. Fall back to Apple iTunes Store for a matching artist and album if MusicBrainz has no suggestion or is unavailable. Show the source and album with Apple suggestions and offer a manual Google search. Let users edit search terms, choose among matches and review a genre before saving. Allow reuse in child albums and disable unsupported ID3v1 choices.
 
 - Group loaded and indexed tracks by physical folder. Show counts for missing or mixed artist, album and genre values and provide search and filtering. Prefer loaded rows over cached entries.
+- Place the player above the Tag cleanup editor. Play tracks directly in the current folder, independently of checkboxes for tag changes. Reset playback when switching folders.
 - Show value frequencies and folder suggestions. Let users select tracks missing a particular field and review individual changes. Leave blank fields untouched and exclude subfolders, unsupported formats and unreadable tracks. Use the existing confirmed in-place tag writer.
 
 ### Metadata discovery
@@ -188,9 +197,12 @@
 - Group duplicates by artist in a collapsible tree. Show each group once, under Mixed artists for conflicting tags or Unknown artist for missing tags. Expand the selected group’s artist when opening from Library health.
 - Open a duplicate group from Library health. Compare drive, path, format, bitrate, size, duration and tags side by side.
 - Play each available copy from the comparison view. Switching copies stops the previous preview. Identify disconnected or missing files.
+- After a remount, allow playback through a fresh read-only file registration and permit selecting a retained copy while rechecking the index. Refresh the comparison when the updated report arrives. Require the current indexed file identities for removal.
+- Open an available copy’s verified folder in Finder or File Explorer. Show when multiple duplicate groups have a copy in the same folder and allow reviewing those groups together.
 - Explain why the tracks matched and why a version is preferred. Show quality evidence and allow the user to choose when evidence is inconclusive.
 - Mark copies as intentional, remember that choice across scans and allow users to reverse it. Exclude intentional groups from the manager’s review list while keeping raw matches visible in health reports.
 - Preview selected paths, affected playlists and estimated space recovery. Require confirmation, recheck file identities and ensure a retained copy still exists. Skip unsafe removals and report failures. Update playlists, catalog and health after successful deletions. Never delete automatically. Confirm one removal at a time and reject expired or reused confirmation tokens.
+- After removal, stay on the surviving group when it still matches the current view. Otherwise keep reviewing the current folder, or the removed copy’s folder when no folder was selected.
 
 ### Collections and offline browsing
 

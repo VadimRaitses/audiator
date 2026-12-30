@@ -1,5 +1,6 @@
 import { GenreLookup, genreQuery } from './GenreLookup'
 import { MetadataDiscovery } from './MetadataDiscovery'
+import { Player } from './Player'
 import { genres, standardGenre } from '../genres'
 import { fields as keys } from '../model'
 import {useEffect,useMemo,useState} from 'react'
@@ -95,6 +96,7 @@ export function TagCleanup({library,open,save,saveDiscovery,status,report}:Props
   },[library.root])
   const {root,nodes}=useMemo(()=>cleanupTree(library,index),[library,index])
   const active=nodes.get(dir) || root
+  const loaded=library.loaded.includes(active.dir)
   const q=fold(query.trim())
   const matches=new Set<string>()
   for(const node of nodes.values()) {
@@ -133,6 +135,7 @@ export function TagCleanup({library,open,save,saveDiscovery,status,report}:Props
     </div>
   }
   return <div className="cleanup">
+    <Player key={active.dir} session={library.session} rows={loaded ? active.rows : []} report={report}/>
     <div className="cleanup-side">
       <strong>Tag cleanup · {root.flagged} folders to review</strong>
       <input type="search" placeholder="Folder, artist, album or genre" aria-label="Search tag folders" value={query} onChange={e=>search(e.target.value)}/>
@@ -143,7 +146,7 @@ export function TagCleanup({library,open,save,saveDiscovery,status,report}:Props
     <div className="cleanup-detail">
       <strong title={active.dir || library.root}>{active.dir || library.root}</strong>
       {status && <small role="status">{status}</small>}
-      {!library.loaded.includes(active.dir) ? <p>Open this folder to load its current tags.</p> :
+      {!loaded ? <p>Open this folder to load its current tags.</p> :
         !active.rows.length ? <>
           <p>Choose a folder containing music. Changes apply only to tracks directly inside that folder.</p>
           <div className="dup-tools"><button onClick={()=>showLookup(true)}>Suggest genre online</button></div>

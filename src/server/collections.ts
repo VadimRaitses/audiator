@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { CollectionAction, CollectionInfo, CollectionResult, CollectionTrack, HealthReport } from '../model'
+import type { CollectionAction, CollectionInfo, CollectionResult, CollectionTrack, HealthReport, Track } from '../model'
 import { audioMime } from '../formats'
 import { databasePath } from './library'
 import { chooseFolder, libraryPath } from './platform'
@@ -13,6 +13,7 @@ import { mediaTags } from './media'
 import { editPlaylist, playlists } from './playlists'
 import { initHealth, savedReport } from './health-store'
 import { loadFolders } from './catalog'
+import { coverName } from './artwork'
 
 type Progress=NonNullable<CollectionResult['progress']>
 const jobs=new Map<string,{progress:Progress,controller:AbortController,rows:CollectionTrack[]}>()
@@ -31,7 +32,7 @@ function connect(database:string) {
 
 function locations(db:DatabaseSync) {
   const known=new Map<string,Location>()
-  for (const row of db.prepare('SELECT root FROM trees UNION SELECT root FROM playlists').all()) {
+  for (const row of db.prepare('SELECT root FROM trees UNION SELECT root FROM playlists UNION SELECT root FROM smart_playlists').all()) {
     const root=String(row.root)
     known.set(root,{root,partial:true})
   }
@@ -99,7 +100,6 @@ async function indexFiles(database:string,location:Location,progress:Progress,si
     if (!await available(location)) throw Error('Reconnect the selected collection first.')
     const identity=await healthIdentity(root)
     const previous=db.prepare('SELECT metadata FROM collection_tracks WHERE root=? AND name=? AND stamp=?')
-    const cached=db.prepare('SELECT facts FROM health_cache WHERE file=? AND stamp=?')
     db.exec('CREATE TEMP TABLE scanned(name TEXT PRIMARY KEY,stamp TEXT,metadata TEXT)')
     const add=db.prepare('INSERT INTO scanned VALUES(?,?,?)')
     const pending=[root]
@@ -109,6 +109,7 @@ async function indexFiles(database:string,location:Location,progress:Progress,si
       const dir=pending[cursor]
       if (!await directPath(dir)) throw Error('Directory changed while indexing.')
       const entries=await fs.readdir(dir,{withFileTypes:true})
+      const folderArt=!!coverName(entries.filter(entry=>entry.isFile()).map(entry=>entry.name))
       for (const entry of entries) {
         signal.throwIfAborted()
         if (entry.name.startsWith('.')) continue
@@ -118,18 +119,13 @@ async function indexFiles(database:string,location:Location,progress:Progress,si
         const name=libraryPath(root,file)
         const {key}=await stamp(file)
         const old=previous.get(root,name,key)
-        let metadata=old && String(old.metadata)
-        if (metadata && JSON.parse(metadata).error) metadata=undefined
-        if (!metadata) {
-          const hit=cached.get(file,key)
-          let row:CollectionTrack
+        let row:Track & CollectionTrack = old ? JSON.parse(String(old.metadata)) : {name}
+        if (row.error || row.hasEmbeddedArtwork===undefined) {
           try {
-            if (hit?.facts) row={...JSON.parse(String(hit.facts)),name}
-            else {
-              const {common,format}=await readMetadata(file,true)
-              row={name,title:common.title,artist:common.artist,album:common.album,genre:common.genres?.join(', '),
-                duration:format.duration,bitrate:format.bitrate,lossless:format.lossless}
-            }
+            const {common,format}=await readMetadata(file,false)
+            row={name,title:common.title,artist:common.artist,album:common.album,genre:common.genres?.join(', '),
+              genres:common.genres,year:common.year?.toString(),duration:format.duration,bitrate:format.bitrate,
+              lossless:format.lossless,hasEmbeddedArtwork:!!common.picture?.length}
           } catch {
             try { row={...await mediaTags(file),name} }
             catch { row={name,error:'Unreadable metadata'} }
@@ -138,12 +134,11 @@ async function indexFiles(database:string,location:Location,progress:Progress,si
           const display={...row,path:file,title:row.title || ''}
           displayLegacyTags(display)
           Object.assign(row,{title:display.title,artist:display.artist,album:display.album,genre:display.genre,bytes:Number(key.split(',')[2])})
-          metadata=JSON.stringify(row)
         }
-        const track=JSON.parse(metadata) as CollectionTrack
-        if (track.error) skipped++
-        rows.push(track)
-        add.run(name,key,metadata)
+        row.hasArtwork=folderArt || row.hasEmbeddedArtwork
+        if (row.error) skipped++
+        rows.push(row)
+        add.run(name,key,JSON.stringify(row))
         progress.done++
       }
     }
@@ -153,6 +148,7 @@ async function indexFiles(database:string,location:Location,progress:Progress,si
     try {
       db.prepare('DELETE FROM collection_tracks WHERE root=?').run(root)
       db.prepare('INSERT INTO collection_tracks SELECT ?,name,stamp,metadata FROM scanned').run(root)
+      db.prepare('INSERT OR IGNORE INTO catalog_track_dates(root,name,added) SELECT ?,name,? FROM scanned').run(root,Date.now())
       db.prepare('INSERT OR REPLACE INTO collections VALUES (?,?,?,?)').run(root,identity || null,Date.now(),Number(skipped>0))
       db.exec('COMMIT')
     } catch (error) {db.exec('ROLLBACK');throw error}
@@ -180,8 +176,11 @@ export async function registerCollection(db:DatabaseSync,selected:string) {
       const before=String(renamed.root)
       db.prepare('UPDATE collection_tracks SET root=? WHERE root=?').run(root,before)
       db.prepare('DELETE FROM collections WHERE root=?').run(before)
-      if (!db.prepare('SELECT 1 FROM playlists WHERE root=?').get(root))
+      if (!db.prepare('SELECT 1 FROM playlists WHERE root=? UNION ALL SELECT 1 FROM smart_playlists WHERE root=?').get(root,root)) {
         db.prepare('INSERT INTO playlists SELECT ?,id,name,paths FROM playlists WHERE root=?').run(root,before)
+        db.prepare('INSERT INTO smart_playlists SELECT ?,id,name,definition,seed FROM smart_playlists WHERE root=?').run(root,before)
+      }
+      db.prepare('INSERT OR IGNORE INTO catalog_track_dates SELECT ?,name,added FROM catalog_track_dates WHERE root=?').run(root,before)
       db.prepare('UPDATE collection_pair SET source=? WHERE source=?').run(root,before)
       db.prepare('UPDATE collection_pair SET target=? WHERE target=?').run(root,before)
     }
@@ -244,6 +243,6 @@ export async function collections(action:CollectionAction,database=databasePath)
     for (const name of list.paths) {
       if (!validName(root,name) || !await stamp(path.join(root,name)).catch(()=>undefined)) missing.push(name)
     }
-    return {missing}
+    return {missing,lists:[list]}
   } finally { db.close() }
 }
