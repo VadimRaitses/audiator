@@ -24,6 +24,12 @@ See the [changelog](CHANGELOG.md), [roadmap](ROADMAP.MD), and [release process](
 - Configurable templates preview file moves and flat album folder renames. Music library has an artwork grid and copies dropped audio files and folders into a selected destination. [Naming templates](README.md#rename-with-templates) · [Audio import](README.md#folder-browsing)
 - Tag cleanup includes folder playback and saves selected fields in both verified ID3 tags on supported MP3s. Duplicate Manager opens real folders and keeps the review in place after removal or reconnect.
 
+## Unreleased
+
+- Audio Analysis scans MP3 and FLAC separately and caches waveforms for
+  scrubbing and RMS review. Physical USB and Windows desktop verification
+  remain open. [Audio Analysis guide](README.md#audio-analysis)
+
 ## Open work
 
 - **USB synchronization** is planned. Collections supplies comparison and size estimates. Transfer previews, confirmed file transfers, device profiles, and direct M0 Pura playlist sync remain open. [Roadmap](ROADMAP.MD#3-usb-synchronization)

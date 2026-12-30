@@ -41,3 +41,4 @@ export function message(error:unknown) {
 
 // Comparison streams never register tracks for ordinary edit or delete endpoints.
 export const comparisonAudio = new Map<string,{file:string,before:Awaited<ReturnType<typeof stamp>>}>()
+export const analysisAudio = new Map<string,{file:string,before:Awaited<ReturnType<typeof stamp>>}>()

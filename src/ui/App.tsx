@@ -1,5 +1,6 @@
 import { TagCleanup } from './TagCleanup'
 import { Collections } from './Collections'
+import { AudioAnalysis } from './AudioAnalysis'
 import { DuplicateManager } from './DuplicateManager'
 import { LibraryPicker } from './LibraryPicker'
 import { HealthDialog } from './HealthDialog'
@@ -57,7 +58,7 @@ export function App() {
   const [status,setStatus] = useState('')
   const {session,root,rows,folders,loaded,suggestions} = library
   const tree = useMemo(()=>buildTree(rows,folders),[rows,folders])
-  const visible = visibleTracks(tree,selection)
+  const visible = useMemo(()=>visibleTracks(tree,selection),[tree,selection])
   const available = new Set(visible.map(row=>row.id))
   const ids = selection.ids.filter(id=>available.has(id))
 
@@ -169,8 +170,13 @@ export function App() {
 
   function toggle(relative:string, expand:boolean, keys?:string[]) {
     return run('Updating folder…',async()=>{
-      const result = await api.folder(session,relative,expand)
-      setLibrary({...result,rows:rows.concat(result.rows)})
+      if (!expand || loaded.includes(relative)) {
+        const {folders} = await api.folderTree(session,relative,expand)
+        setLibrary(previous=>({...previous,folders}))
+      } else {
+        const result = await api.folder(session,relative,expand)
+        setLibrary({...result,rows:rows.concat(result.rows)})
+      }
       const path = relative.split('/').map(name=>JSON.stringify(['folder',name]))
       if (keys) change({branch:keys})
       else if (!expand && path.every((key,i)=>selection.branch[i]===key)) change({branch:path})
@@ -406,6 +412,7 @@ export function App() {
             <button aria-pressed={tab==='lists'} disabled={!session} onClick={openPlaylists}>Playlists</button>
             <button aria-pressed={tab==='cleanup'} disabled={!session} onClick={()=>{setStatus('');setTab('cleanup')}}>Tag cleanup</button>
             <button aria-pressed={tab==='collections'} onClick={()=>setTab('collections')}>Collections</button>
+            <button aria-pressed={tab==='analysis'} disabled={!session} onClick={()=>setTab('analysis')}>Audio Analysis</button>
             <button aria-pressed={tab==='duplicates'} disabled={!session} onClick={()=>{setDuplicateTarget(undefined);setTab('duplicates')}}>Duplicates</button>
             <button aria-pressed={usb} onClick={()=>setTab('usb')}>USB management</button>
           </div>
@@ -423,6 +430,7 @@ export function App() {
           setLibrary(old=>old.root===path ? {...old,playlists} : old)
           if (path===root) {setPlaylistId(undefined);setPlaylistRows([])}
         }}/>}
+        {tab==='analysis' && session && <AudioAnalysis key={session} session={session}/>}
         {tab==='duplicates' && !healthOpen && <DuplicateManager key={session} session={session} target={duplicateTarget}
           health={()=>setHealthOpen(true)} report={setProblem} changed={data=>{
             setLibrary(data)
@@ -506,7 +514,8 @@ export function App() {
       cancel={()=>setOrganizing(false)} complete={finishOrganization}/>}
     {deleting && <DeleteDialog path={root.replace(/\/$/,'')+'/'+deleting.name}
       cancel={()=>setDeleting(null)} confirm={removeTrack}/>}
-    {healthOpen && <HealthDialog duplicates={session ? group=>{setDuplicateTarget(group ? {group,updated:healthReport?.updatedAt} : undefined);setHealthOpen(false);setTab('duplicates')} : undefined} session={session} root={root} report={healthReport} setReport={setHealthReport} close={()=>setHealthOpen(false)}/>}
+    {healthOpen && <HealthDialog duplicates={session ? group=>{setDuplicateTarget(group ? {group,updated:healthReport?.updatedAt} : undefined);setHealthOpen(false);setTab('duplicates')} : undefined}
+      session={session} root={root} report={healthReport} setReport={setHealthReport} changed={adoptLibrary} close={()=>setHealthOpen(false)}/>}
     {info && <FileInfoDialog info={info} close={()=>setInfo(null)}/>}
     {!!knownRoots.length && !session && <LibraryPicker roots={knownRoots} busy={busy}
       choose={path=>open(path!==undefined,path)} close={()=>setKnownRoots([])}/>}

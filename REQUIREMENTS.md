@@ -161,6 +161,7 @@
 - Calculate the percentage of scanned tracks without flags. Filter the results immediately by missing artist, album, genre or artwork, generic or absent title, likely text corruption, unreadable tracks, low bitrate, duplicate candidates or recoverable space.
 - Check for identical content using streamed SHA-256, compare normalized artist and non-generic title within two seconds of duration, and optionally compare local audio fingerprints from FFmpeg. Cache results against file identity in SQLite.
 - Group candidates with paths, evidence, quality and review recommendations. Estimate recoverable bytes from extra exact copies only. Never delete or alter music during scans.
+- Offer a separate confirmed MP3 tag migration from Library health. Scope selections to indexed MP3s in the current library and filter by source tag version. Preview ID3v2.3 with 16-bit Unicode and a byte-order mark or ISO-8859-1. Skip unrecognized or conflicting metadata and text that cannot be represented. Retain any ID3v1 footer. Verify the staged tag and unchanged audio before replacing the original file. Keep original tag bytes in the local catalog for undo of the latest batch. Require migrated tag bytes and audio to match before restoration, and refresh Library health and the catalog after changes.
 
 ### Incremental health indexing
 
@@ -171,6 +172,15 @@
 
 - Persist pending roots, acoustic settings and staged track membership separately from the last completed report. Resume interrupted scans on library selection, including two-drive comparisons. Respect deliberate cancellation.
 - Display background progress and distinguish provisional cache results from completed scans. Verify files before publishing a recovered report. Reuse fingerprints across renamed roots only with matching identity and unchanged file stamps.
+
+### Audio Analysis
+
+- Provide a separate Audio Analysis workspace for MP3 and FLAC in the selected library. Reuse the Music library folder tree to select the entire source or any folder and its descendants, including unopened and empty folders. List distinct readable genre tags across supported audio formats on the selected source, regardless of the folder selection. Filter analysis tracks by selected genres or a list of band names or regular expressions.
+- Show folder discovery and tag-reading progress separately. Make discovered folders, track paths, and genre choices available during inventory. Show a folder or drive batch action and its track count above the tree without requiring a selected track. Include subfolders in folder batches and apply active filters. Unfiltered batches can start after file discovery. Filtered batches wait for tag reading to complete. Show a reconnect or retry message when the source cannot be read.
+- Suspend automatic inventory when leaving Audio Analysis and continue it when the view reopens. Give interactive Music library folder reads priority over background inventory and waveform decoding. Expand or collapse loaded folders without rebuilding the catalog response.
+- Decode locally with FFmpeg and keep a separate SQLite index of waveform peaks and RMS in dBFS. Reuse valid results by file stamp and analyzer version, and discard results for files that change during analysis. Never write to source media.
+- Analyze one track at a time in the background. Save per-track progress, allow pause, resume and cancellation, and pause if the source goes away. Resume only against the original source identity. Keep completed results when a scan is interrupted or cancelled.
+- Stream playback independently of analysis. Show the waveform, a playback cursor, an optional RMS overlay, and a seek control that works with the pointer and keyboard.
 
 ### Desktop builds
 

@@ -22,6 +22,12 @@ Audiator runs a React interface and a local Node.js server on macOS. Run `make s
 
 ## Artwork and health
 
+- Audio Analysis runs its own resumable scan and stores waveform results in
+  `audiator.sqlite-analysis` beside the main catalog. `audio-analysis.ts`
+  coordinates the scan and checks source identity. `waveform.ts` streams
+  decoded samples through bounded peak and RMS aggregation. The inspector
+  uses the regular range-capable audio stream.
+
 - `ArtworkDialog.tsx` prepares JPEG previews in the UI. `AlbumArtworkGrid.tsx` groups loaded tracks and requests covers through their registered IDs. `artwork.ts` resolves folder and embedded images. `cover-search.ts` limits cover requests to MusicBrainz results and archive hosts.
 - `HealthDialog.tsx` polls the cancellable job in `health.ts`. It traverses roots separately from the active folder tree. `health-watch.ts` coalesces external changes and checks for reconnects. Audiator writes enqueue scoped updates through `queueHealth` and `tagsChanged`. `health-store.ts` publishes the report and membership together in `health_reports` and `health_members`. The SQLite `health_cache` table stores per-file facts, hashes and sampled fingerprints. `fingerprint.ts` uses local FFmpeg audio spectra.
 - `MusicLink.tsx` builds user-initiated artist and album searches. Desktop shells send Google search links to the system browser.

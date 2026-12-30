@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { HealthIssue, HealthProgress, HealthReport, HealthRow } from '../model'
+import type { HealthIssue, HealthProgress, HealthReport, HealthRow, LibraryView } from '../model'
 import { MusicLink } from './MusicLink'
+import { TagMigration } from './TagMigration'
 import { api } from './api'
 
 const checks:[HealthIssue,string,string][] = [
@@ -68,8 +69,9 @@ export function Results({report,duplicates}:{report:HealthReport,duplicates?:(gr
   </>
 }
 
-export function HealthDialog({session,root,report,setReport,close,duplicates}:{
-  duplicates?:(group?:number)=>void,session:string,root:string,report?:HealthReport,setReport:(report:HealthReport)=>void,close:()=>void
+export function HealthDialog({session,root,report,setReport,close,duplicates,changed}:{
+  duplicates?:(group?:number)=>void,session:string,root:string,report?:HealthReport,setReport:(report:HealthReport)=>void,close:()=>void,
+  changed:(library:LibraryView)=>void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [deep,setDeep] = useState(report?.acoustic ?? true)
@@ -80,6 +82,7 @@ export function HealthDialog({session,root,report,setReport,close,duplicates}:{
   const [compare,setCompare] = useState(false)
   const [status,setStatus] = useState<HealthProgress>()
   const [error,setError] = useState('')
+  const [migration,setMigration] = useState(false)
   const cancel = useRef(false)
   useEffect(()=>{dialog.current?.showModal()},[])
   const scanning = !!status
@@ -132,6 +135,7 @@ export function HealthDialog({session,root,report,setReport,close,duplicates}:{
     <div className="health-summary">
       <h2 id="health-heading">Library health</h2>
       {duplicates && report?.scannedAt && !status && <button onClick={()=>duplicates()}>Review duplicates</button>}
+      {session && report?.scannedAt && <button disabled={scanning || updating} onClick={()=>setMigration(true)}>Migrate MP3 tags</button>}
       <button onClick={()=>{if (status) cancel.current=true; else close()}}>{status?'Cancel scan':'Close'}</button>
     </div>
     {report?.scannedAt && <small>Last full scan {new Date(report.scannedAt).toLocaleString()} · Updated {new Date(report.updatedAt!).toLocaleString()}
@@ -154,5 +158,6 @@ export function HealthDialog({session,root,report,setReport,close,duplicates}:{
       loading ? <small>Loading saved report…</small> : !updating && session && <div><strong>{root}</strong><p>Check all folders, including unopened albums, for missing tags, artwork and duplicate files.</p>
         <p>Compare file contents and artist, title and duration. Acoustic matching uses FFmpeg to compare audio samples locally and can take longer on USB drives.</p>
         <small>Keep drives connected. Completing the first scan enables automatic health updates. Scanning never changes your music.</small></div>}
+    {migration && <TagMigration session={session} changed={changed} close={()=>setMigration(false)}/>}
   </dialog>
 }

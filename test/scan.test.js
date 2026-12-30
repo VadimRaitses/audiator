@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const {scan,folder} = require('../src/server/library')
+const {scan,folder,folderTree,active} = require('../src/server/library')
 
 test('loads one level and restores branches without rescanning them', async t => {
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'scan-'))
@@ -23,6 +23,20 @@ test('loads one level and restores branches without rescanning them', async t =>
   assert.deepEqual(restored.loaded,[''])
   await folder('Music',false)
   assert.equal((await scan(root,db)).folders[0][1],false)
+})
+
+test('expands or collapses loaded folders without reading or returning the catalog',async t=>{
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'folder-tree-'))
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  fs.mkdirSync(path.join(root,'Album'))
+  await scan(root,':memory:')
+  assert.throws(()=>folderTree('Album',true),/Load the folder/)
+  await folder('Album',true)
+  const {db} = active()
+  db.prepare('INSERT INTO catalog VALUES (?,?,?,?)').run(active().root,'Album','Album/track.mp3','not JSON')
+  assert.deepEqual(folderTree('Album',false),{folders:[['Album',false]]})
+  assert.deepEqual(folderTree('Album',true),{folders:[['Album',true]]})
+  assert.deepEqual(JSON.parse(db.prepare('SELECT state FROM trees WHERE root=?').get(active().root).state),[['Album',true]])
 })
 
 test('detects read-only drives by mount point including selected subfolders',()=>{

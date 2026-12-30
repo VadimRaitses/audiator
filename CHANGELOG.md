@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep Music library folder navigation responsive by prioritizing folder reads and using smaller responses for loaded folder toggles.
+- Analyze MP3 and FLAC waveforms in a separate workspace with local caching, the shared folder tree, disk-wide genre filters, playback scrubbing, and an RMS loudness overlay.
+- Preview and migrate indexed MP3 tags to ID3v2.3 in Library health, with Unicode or ISO-8859-1 encoding and undo for the latest batch.
+
 ## 0.7.0
 
 - Restore duplicate playback and keep selection while a remounted drive’s matches are rechecked.

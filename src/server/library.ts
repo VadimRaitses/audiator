@@ -11,10 +11,11 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { readMetadata, repairCandidate, updateTag } from './tag-file'
-import { comparisonAudio, directPath, backupRoot, stamp, tracks, message, type Library } from './state'
+import { analysisAudio, comparisonAudio, directPath, backupRoot, stamp, tracks, message, type Library } from './state'
 import { cacheUpdates, cacheTrack, loadFolders, storeFolder, storeBranch, storeDirectories, view } from './catalog'
 import { DatabaseSync } from 'node:sqlite'
 import type { Track } from '../model'
+import { withLibraryRead } from './library-io'
 
 export function active(){
   if (!library) throw Error('Choose a library first')
@@ -72,6 +73,7 @@ export async function scan(root:string, database = databasePath) {
     library?.db.close()
     playlistAudio.clear()
     comparisonAudio.clear()
+    analysisAudio.clear()
     library = current
     await watchHealth(current)
     return result
@@ -134,16 +136,33 @@ async function readDirectory(root:string, relative:string, next:typeof tracks, e
   return {children,rows,other:[other.length,other.filter(e=>convertible(e.name)).length] as [number,number]}
 }
 
-export async function folder(relative:string, open:boolean, current:Library=active()) {
-  const {root,folders,loaded} = current
+function folderPath({root,folders}:Library,relative:string) {
+  if (typeof relative !== 'string') throw Error('Invalid folder')
   if (relative && !folders.has(relative)) throw Error('Unknown folder')
   const dir = path.resolve(root,relative || '.')
-  if (typeof relative !== 'string' || dir !== path.join(root,relative || '.') ||
+  if (dir !== path.join(root,relative || '.') ||
       path.relative(root,dir).split(path.sep).includes('..')) throw Error('Invalid folder')
+  return dir
+}
+
+export function folderTree(relative:string,open:boolean,current:Library=active()) {
+  folderPath(current,relative)
+  const {folders,loaded} = current
+  if (open && !loaded.has(relative)) throw Error('Load the folder before expanding it.')
+  if (relative && folders.get(relative)!==open) {
+    folders.set(relative,open)
+    storeFolder(current,relative)
+  }
+  return {folders:[...folders]}
+}
+
+export async function folder(relative:string, open:boolean, current:Library=active()) {
+  const {root,folders,loaded} = current
+  const dir = folderPath(current,relative)
   const rows: Track[] = [], next: typeof tracks = new Map()
   const read = open && !loaded.has(relative)
   if (read) {
-    const {children,rows:found,other} = await readDirectory(root,relative,next)
+    const {children,rows:found,other} = await withLibraryRead(()=>readDirectory(root,relative,next))
     current.other.set(relative,other)
     for (const row of found) rows.push(row)
     for (const key of folders.keys()) {
