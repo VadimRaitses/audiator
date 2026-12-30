@@ -1,6 +1,6 @@
 {
   "name": "audiator",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Local MP3 library manager and player for macOS and mounted USB drives",
   "main": "src/server/main.ts",
   "scripts": {
