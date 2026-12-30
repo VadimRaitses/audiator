@@ -1,17 +1,17 @@
 # Releasing Audiator
 
-A version tag starts a GitHub Actions build. A maintainer reviews the draft and publishes it manually.
+Merging the release PR creates an annotated version tag and starts the desktop release build in GitHub Actions. A maintainer reviews the draft and publishes it manually.
 
 ## Configure GitHub once
 
-1. Enable Actions. Protect the default branch (currently `master`) with pull requests and require the Linux and Windows checks from **Validate**. Restrict creation, changes and deletion of `v*` tags to maintainers.
+1. Enable Actions. Protect the default branch (currently `master`) with pull requests and require the Linux and Windows checks from **Validate**. If a tag ruleset restricts creation of `v*` tags, allow the release workflow identity to create them. Keep updates and deletions restricted.
 2. Remove any required `mac` check from branch protection. Hosted workflows use Linux and Windows only. Local macOS builds remain available with `make mac`.
 
 ## Prepare the release PR
 
 1. Create a feature branch and open a PR against `master`. Write short user-facing bullets under `## Release notes` in the PR description. Keep test details under `## Verification`. Merge reviewed changes after CI passes.
 2. After the last feature PR merges, open **Actions → Prepare release → Run workflow**. Choose the default branch and enter the new version without a prefix, for example `0.3.1`.
-3. Review the generated `changelog/v0.3.1` PR. It updates both npm manifests and CHANGELOG.md. Check for redundant wording, breaking changes and omissions. Make corrections on that branch. Merge after verification and tag that merged commit before merging more features.
+3. Review the generated `changelog/v0.3.1` PR. It updates both npm manifests and CHANGELOG.md. Check for redundant wording, breaking changes and omissions. Make corrections on that branch and merge after verification.
 
 The workflow collects merged PRs targeting the default branch whose merge commits are reachable since the highest reachable stable version tag. It uses the PR title and link plus the Release notes section, falling back to Changes or just the title. Direct commits need a manual Unreleased entry. Existing version text is preserved. The workflow stops if no PRs qualify or the requested tag exists.
 
@@ -19,9 +19,15 @@ Enable **Settings → Actions → General → Workflow permissions → Allow Git
 
 Preview the prepared release with `node desktop/release-notes.cjs v0.3.1`. Run `make test` and `make rebuild` before publishing.
 
-## Tag the merged commit
+## Follow the draft release build
 
-From a clean macOS checkout of the default branch, run the following for the next patch after merging its version bump.
+Open **Actions → Draft desktop release** after merging the release PR. The workflow checks that the version, changelog, and release branch name agree. It tags the merged commit on the default branch and creates the draft in the same run. Ubuntu then runs the tests and Windows builds the executable. The workflow attaches Audiator.exe and SHA256SUMS.
+
+If tag creation fails, correct the reported permissions or GitHub ruleset issue and rerun the failed jobs. A retry reuses an existing tag when it points at the same commit.
+
+## Tag manually if needed
+
+If the release PR merged before automatic tagging was available, run these commands from a clean checkout of the default branch after merging its version bump. Replace `v0.3.1` with the version printed by `make release-tag`.
 
 ```sh
 git pull --ff-only
@@ -30,9 +36,7 @@ git show --stat v0.3.1
 git push origin v0.3.1
 ```
 
-The Make target creates a local annotated tag only. Push the exact tag it prints. The Linux job verifies default-branch ancestry and version consistency, then creates a draft from the tagged changelog section. Older sections without a generated PR list receive GitHub-generated notes as a fallback.
-
-After the draft exists, Ubuntu runs the tests and Windows builds the executable. The workflow attaches Audiator.exe and SHA256SUMS. No Apple credentials are required.
+Pushing the tag starts the same release workflow. Older changelog sections without a merged PR list receive GitHub-generated notes as a fallback.
 
 ## Resume an existing draft
 

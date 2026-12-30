@@ -217,6 +217,7 @@
 - Provide a manual release preparation workflow on the default branch. Collect merged PR titles, links and release notes since the previous stable tag. Fall back to Changes or the title. Preserve manual notes and propose the changelog and npm version changes in a separate PR for review.
 
 - Maintain user-facing changes under Unreleased. Give each release one nonempty version section in CHANGELOG.md and keep release instructions in RELEASING.md.
+- When a same-repository `changelog/vMAJOR.MINOR.PATCH` PR merges into the default branch, verify the version change and create an annotated tag at the merged commit. Continue to draft and build in the same workflow run. Reuse an existing tag only if it already points at that commit.
 - For a version tag on the default branch history, verify both npm manifests and extract only the matching changelog section. Append GitHub-generated notes only when a merged PR list is absent.
 - Create a draft before desktop validation so runner or build failures leave the release description available for review.
 - Allow a maintainer to backfill a missing draft from the default branch for an existing tag without changing the tag or starting desktop builds.
