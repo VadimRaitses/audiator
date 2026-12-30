@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0
+
 - Restore duplicate playback and keep selection while a remounted drive’s matches are rechecked.
 - Open duplicate copies’ folders, review groups that share a folder, and keep the review there after removing a copy.
 - Play tracks from the current folder directly in Tag cleanup.
@@ -10,6 +12,17 @@
 - Preview and apply metadata-based naming templates for checked tracks and entire album folders.
 - Browse loaded albums in an artwork grid that opens their tracks in Music library.
 - Drag audio files or folders into Music library to copy them into the selected folder without replacing existing files.
+
+<!-- merged-pull-requests -->
+### Merged pull requests
+
+- Tag Audiator releases when release PRs merge ([#10](https://github.com/VadimRaitses/audiator/pull/10))
+- Add smart playlists and library organization for Audiator v0.7.0 ([#11](https://github.com/VadimRaitses/audiator/pull/11))
+  - Create smart playlists from artist, genre, release year, bitrate, date first indexed, and artwork rules. Set optional track limits, reshuffle matches, and export the results as M3U.
+  - Preview and apply configurable naming templates for selected tracks and album folders. Whole-folder renames carry artwork and sidecar files together and update Audiator playlist references.
+  - Browse loaded albums in an artwork grid. Drop audio files or folders into the selected library folder to copy them without replacing existing files.
+  - Play the current folder from Tag cleanup. Save selected MP3 fields in both supported ID3 tags while preserving unrelated frames and audio.
+  - Open duplicate copy folders in Finder or File Explorer and review groups that share a folder. Stay in the current review after removal, and keep listening while a remounted drive’s matches are rechecked.
 
 ## 0.6.0
 
