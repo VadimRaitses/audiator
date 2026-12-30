@@ -1,4 +1,5 @@
-import type { DuplicateAction, DuplicateResult, HealthProgress, Artwork, FileInfo, PlaylistAction, PlaylistResult } from '../model'
+import type { GenreMatch } from '../model'
+import type { CollectionAction, CollectionResult, DuplicateAction, DuplicateResult, HealthProgress, Artwork, FileInfo, PlaylistAction, PlaylistResult } from '../model'
 import type { LibraryView, SaveResult, Patch, Suggestions, AlbumPlan, AlbumMove, OtherFile, ConversionResult } from '../model'
 
 async function post<T>(action:string, body:object = {}):Promise<T> {
@@ -13,22 +14,29 @@ async function post<T>(action:string, body:object = {}):Promise<T> {
       if (action === 'restore') return data
       throw Error('No response data. Check the drive connection and retry.')
     }
-    if (action === 'restore' && data.busy) {
+    if ((action === 'restore' || action === 'collections') && data.busy) {
       await new Promise(resolve => setTimeout(resolve,300))
       continue
     }
+    if (action==='collections' && data.error==='Unknown endpoint')
+      throw Error('The running Audiator service does not support Collections. Stop it with Ctrl+C, run make start and use the newly opened tab. For the desktop app, quit and reopen the latest build.')
+    if ((action==='genre-search' || action==='genre-lookup') && data.error==='Unknown endpoint')
+      throw Error('This Audiator service does not support genre search. Save your edits, run make start and use the new tab. On desktop, quit and reopen the latest build.')
     if (data.error) throw Error(data.error)
     return data
   }
 }
 
 export const api = {
+  collections:(action:CollectionAction)=>post<CollectionResult>('collections',{action}),
   duplicates:(session:string,action:DuplicateAction)=>post<DuplicateResult>('duplicates',{session,action}),
   savedHealth:(session:string,known?:number)=>post<HealthProgress>('health',{session,action:'latest',known}),
   health:(session:string,action:'start'|'status'|'cancel',deep=false,compare=false)=>
     post<HealthProgress>('health',{session,action,deep,compare}),
   artwork:(session:string,id:string)=>post<Artwork>('artwork',{session,id}),
   saveCover:(session:string,id:string,version:string|null,jpeg:string)=>post<{saved:boolean}>('save-cover',{session,id,version,jpeg}),
+  genreSearch:(session:string,artist:string,album:string)=>post<GenreMatch[]>('genre-search',{session,artist,album}),
+  genreLookup:(session:string,{type,id}:GenreMatch)=>post<string[]>('genre-lookup',{session,type,id}),
   searchCovers:(session:string,query:string)=>post<{id:string,title:string,artist?:string,year?:string}[]>('cover-search',{session,query}),
   info:(session:string,name:string)=>post<FileInfo>('info',{session,name}),
   openFolder:(session:string,relative:string)=>post<{opened:boolean}>('open-folder',{session,relative}),

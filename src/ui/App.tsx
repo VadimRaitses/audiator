@@ -1,3 +1,5 @@
+import { TagCleanup } from './TagCleanup'
+import { Collections } from './Collections'
 import { DuplicateManager } from './DuplicateManager'
 import { LibraryPicker } from './LibraryPicker'
 import { HealthDialog } from './HealthDialog'
@@ -259,9 +261,25 @@ export function App() {
 
   const [reviewTitles,setReviewTitles] = useState(false)
 
-  function save(patch:Patch,fromNames=false) {
+  function loadCleanupFolder(dir:string) {
+    return run('Loading folder…',async()=>{
+      let current=library
+      let relative=''
+      for (const part of dir.split('/')) {
+        relative=relative ? relative+'/'+part : part
+        if (current.loaded.includes(relative)) continue
+        const result=await api.folder(session,relative,true)
+        current={...result,rows:current.rows.concat(result.rows)}
+        setLibrary(current)
+      }
+      setStatus('')
+    })
+  }
+
+  function save(patch:Patch,fromNames=false,cleanupIds?:string[]) {
+    const ids=cleanupIds ?? selection.ids.filter(id=>available.has(id))
     const changes = Object.entries(patch).map(([key,value])=>key+' → '+value)
-    if (!fromNames && !confirm(['Update '+ids.length+' track(s) in '+root+'?',...changes,
+    if (!cleanupIds && !fromNames && !confirm(['Update '+ids.length+' track(s) in '+root+'?',...changes,
       'This updates the files directly. No backup will be created.'].join('\n'))) return
     return run('Saving changes… Keep your drive connected.',async()=>{
       const result = await api.save(session,ids,patch,fromNames)
@@ -282,7 +300,7 @@ export function App() {
       if (patch.title || fromNames) {
         for (const item of result.results) if (!item.error) delete titles[item.id]
       }
-      change({ids:failed,titles,draft:fromNames || failed.length ? selection.draft : {}})
+      if (!cleanupIds) change({ids:failed,titles,draft:fromNames || failed.length ? selection.draft : {}})
       const unchanged = result.results.filter(item=>item.unchanged).length
       const count = ids.length-failed.length-unchanged
       const summary = [count+' saved.',unchanged && unchanged+' unchanged.',
@@ -319,6 +337,8 @@ export function App() {
           <div className="views" role="group" aria-label="Audiator views">
             <button aria-pressed={tab==='library'} onClick={()=>setTab('library')}>Music library</button>
             <button aria-pressed={tab==='lists'} disabled={!session} onClick={openPlaylists}>Playlists</button>
+            <button aria-pressed={tab==='cleanup'} disabled={!session} onClick={()=>{setStatus('');setTab('cleanup')}}>Tag cleanup</button>
+            <button aria-pressed={tab==='collections'} onClick={()=>setTab('collections')}>Collections</button>
             <button aria-pressed={tab==='duplicates'} disabled={!session} onClick={()=>{setDuplicateTarget(undefined);setTab('duplicates')}}>Duplicates</button>
             <button aria-pressed={usb} onClick={()=>setTab('usb')}>USB management</button>
           </div>
@@ -330,6 +350,12 @@ export function App() {
           {!usb && <button onClick={()=>open(false)}>Choose folder or USB drive</button>}
         </header>
         {usb && <UsbGuide/>}
+        {tab==='cleanup' && <TagCleanup key={session} library={library} open={loadCleanupFolder}
+          save={async(ids,patch)=>{await save(patch,false,ids)}} status={status} report={setProblem}/>}
+        {tab==='collections' && <Collections active={root} report={setProblem} onLists={(path,playlists)=>{
+          setLibrary(old=>old.root===path ? {...old,playlists} : old)
+          if (path===root) {setPlaylistId(undefined);setPlaylistRows([])}
+        }}/>}
         {tab==='duplicates' && !healthOpen && <DuplicateManager key={session} session={session} target={duplicateTarget}
           health={()=>setHealthOpen(true)} report={setProblem} changed={data=>{
             setLibrary(data)

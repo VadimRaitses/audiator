@@ -5,12 +5,12 @@ import path from 'node:path'
 import type { Playlist, PlaylistAction, PlaylistResult, Track } from '../model'
 import { type Library, stamp, tracks } from './state'
 
-export function playlists({db,root}:Library):Playlist[] {
+export function playlists({db,root}:Pick<Library,'db'|'root'>):Playlist[] {
   return db.prepare('SELECT id,name,paths FROM playlists WHERE root=? ORDER BY name COLLATE NOCASE')
     .all(root).map(row=>({id:String(row.id),name:String(row.name),paths:JSON.parse(String(row.paths))}))
 }
 
-function store({db,root}:Library,list:Playlist) {
+function store({db,root}:Pick<Library,'db'|'root'>,list:Playlist) {
   db.prepare('INSERT OR REPLACE INTO playlists(root,id,name,paths) VALUES(?,?,?,?)')
     .run(root,list.id,list.name,JSON.stringify(list.paths))
 }
@@ -51,11 +51,19 @@ async function resolveTracks({root,db}:Library,list:Playlist) {
 }
 
 export async function managePlaylist(library:Library,action:PlaylistAction):Promise<PlaylistResult> {
+  if (action.kind!=='open') return editPlaylist(library,action)
+  const lists=playlists(library)
+  const list=lists.find(item=>item.id===action.id)
+  if (!list) throw Error('Playlist not found. Refresh the page.')
+  return {lists,id:list.id,rows:await resolveTracks(library,list)}
+}
+
+export function editPlaylist(library:Pick<Library,'db'|'root'>,action:PlaylistAction,indexed?:Set<string>):PlaylistResult {
+  if (action.kind==='open') throw Error('Open playlists from the library.')
   const lists = playlists(library)
   const list = action.kind==='create' ? {id:randomUUID(),name:'',paths:[] as string[]} :
     lists.find(item=>item.id===action.id)
   if (!list) throw Error('Playlist not found. Refresh the page.')
-  if (action.kind==='open') return {lists,id:list.id,rows:await resolveTracks(library,list)}
   if (action.kind==='create' || action.kind==='rename') {
     const name = action.name.trim().normalize()
     if (!name || name.length>100 || /[\x00-\x1f]/.test(name)) throw Error('Enter a valid playlist name.')
@@ -69,6 +77,10 @@ export async function managePlaylist(library:Library,action:PlaylistAction):Prom
   }
   if (action.kind==='create' || action.kind==='add') {
     const names = action.tracks.map(id=>{
+      if (indexed) {
+        if (!indexed.has(id)) throw Error('Track no longer indexed. Refresh the collection.')
+        return id
+      }
       const track = tracks.get(id)
       if (!track || track.file!==path.join(library.root,track.name)) throw Error('Reload this track first.')
       return track.name

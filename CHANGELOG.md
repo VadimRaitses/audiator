@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Suggest genres from MusicBrainz in Tag cleanup by artist or album.
+
+- Export M0 Pura playlists with card-root paths and import them back into Audiator.
+
+- Review missing or inconsistent artist, album and genre tags in a folder tree and preview selected changes before saving.
+
+- Compare mounted NAS folders and SD cards in Collections, including missing artists, albums, tracks, quality differences and original-size estimates.
+- Browse and search cached tracks offline, prepare playlists locally and check for missing files before M3U export.
+
 ## 0.4.0
 
 - Browse duplicate groups in a compact artist and track tree.

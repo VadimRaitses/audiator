@@ -12,6 +12,7 @@ Audiator runs a React interface and a local Node.js server on macOS. Run `make s
 | --- | --- |
 | Browser | `src/ui/main.tsx` mounts `App.tsx`. The app coordinates selection, dialogs and operations. `app.css` controls layout and themes. |
 | API | `src/ui/api.ts` calls routes in `src/server/http.ts`. Shared request and result types live in `src/model.ts`. |
+| Collections | `src/server/collections.ts` reads saved health data or partial catalog entries, indexes mounted folders in a temporary SQLite table and publishes complete snapshots transactionally. `src/ui/Collections.tsx` handles browsing, offline playlist editing and storage estimates. `compareCollections.ts` pairs tracks in memory without filesystem writes. |
 | Browsing | `src/server/library.ts` discovers files and reconciles syncs. UI modules `browse.ts` and `session.ts` derive visible tracks and manage navigation and drafts. |
 | Persistence | `src/server/catalog.ts` owns the SQLite schema and catalog updates. `state.ts` tracks registered files and their identity in memory. |
 | Editing | `TagEditor.tsx` and `metadata.ts` prepare changes. Server modules `save.ts` and `tag-file.ts` coordinate writes using `tags.ts`, `id3v1.ts` and `mpeg.ts`. Native FLAC comment edits use `flac.ts`. |

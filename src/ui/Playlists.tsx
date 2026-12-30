@@ -75,13 +75,14 @@ export function PlaylistPicker({picker,lists,close,send}:{
   </div>
 }
 
-export function m3u(list:Playlist) {
+export function m3u(list:Playlist,pura=false) {
+  if (pura) return list.paths.map(name=>'A:/'+name.replace(/[\r\n]/g,'')).join('\r\n')+'\r\n'
   return '#EXTM3U\r\n'+list.paths.map(name=>'./'+name.replace(/[\r\n]/g,'')).join('\r\n')+'\r\n'
 }
 
-function download(list:Playlist) {
+export function download(list:Playlist,pura=false) {
   const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([m3u(list)],{type:'audio/x-mpegurl;charset=utf-8'}))
+  link.href = URL.createObjectURL(new Blob([m3u(list,pura)],{type:'audio/x-mpegurl;charset=utf-8'}))
   link.download = list.name.replace(/[\\/:*?"<>|]/g,'-')+'.m3u'
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)
@@ -132,6 +133,7 @@ export function Playlists({session,lists,activeId,tracks,loaded,send,report}:{
               if (name?.trim()) send({kind:'rename',id:list.id,name})
             }}>Rename</button>
             <button disabled={!queue.length} onClick={()=>download(list)}>Download M3U</button>
+            <button disabled={!queue.length || queue.some(row=>!row.id)} title="Select the card root as your library before exporting" onClick={()=>download(list,true)}>M0 Pura M3U</button>
             <button className="delete-track" onClick={()=>{
               if (confirm('Delete playlist “'+list.name+'”? Your audio files will stay on disk.'))
                 send({kind:'delete',id:list.id})
@@ -149,6 +151,6 @@ export function Playlists({session,lists,activeId,tracks,loaded,send,report}:{
         </>}
       </section>
     </div>
-    <small>Playlists are saved on this Mac for the current library. M0 Pura imports .m3u files from _explaylist_data at the card root. Downloads use library-relative paths. Adjust paths before moving the file into that folder.</small>
+    <small>Playlists are saved on this Mac for the current library. M0 Pura imports .m3u files from _explaylist_data at the card root. Select the card root as your library and use M0 Pura M3U for A:/ paths. Standard downloads use relative paths.</small>
   </div>
 }

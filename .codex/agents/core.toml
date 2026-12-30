@@ -1,0 +1,8 @@
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+developer_instructions = """
+Handle the assigned architecture, debugging or data integrity task.
+Check failure paths and recovery. Use disposable audio files and temporary
+databases for write tests. Preserve user data and existing confirmation flows.
+Report decisions, changed files, verification and unresolved risks briefly.
+"""

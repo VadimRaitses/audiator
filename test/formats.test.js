@@ -105,3 +105,12 @@ test('FLAC without usable padding rejects oversized changes without modifying au
   assert.match(result.results[0].error,/padding/)
   assert.deepEqual(fs.readFileSync(file),before)
 })
+
+test('Pura playlists resolve A:/ paths against registered card tracks only',()=>{
+  const {m3u}=require('../src/ui/Playlists')
+  const {matchPlaylist}=require('../src/ui/import-playlist')
+  const name='Кино/Album [320]/01 - Song.mp3'
+  const text=m3u({paths:[name]},true)
+  assert.equal(text,'A:/'+name+'\r\n')
+  assert.deepEqual(matchPlaylist(text+'A:/../missing.mp3\n', [{id:'one',name}]),{tracks:['one'],skipped:1})
+})

@@ -12,7 +12,7 @@ export function matchPlaylist(text:string,rows:Track[]) {
   let skipped = 0
   for (const line of text.replace(/^\uFEFF/,'').split(/\r\n?|\n/)) {
     if (!line.trim() || line.startsWith('#')) continue
-    const name = line.replace(/\\/g,'/').replace(/^\.\//,'').normalize()
+    const name = line.replace(/\\/g,'/').replace(/^(?:\.|A:)\//i,'').normalize()
     const id = lookup.get(name)
     if (id) ids.add(id)
     else skipped++
