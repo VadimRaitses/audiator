@@ -14,6 +14,7 @@ export async function mediaTags(file:string):Promise<Omit<Track,'name'>> {
     if (!format.container || !format.codec) throw Error('Unrecognized audio')
     if (/\.flac$/i.test(file) && format.container!=='FLAC') throw Error('Expected native FLAC')
     return {duration:format.duration,title:common.title,artist:common.artist,album:common.album,
+      year:common.year?.toString(),trackNumber:common.trackNumber?.toString(),
       genres:common.genres,genre:common.genres?.join(', ')}
   } catch (error) {
     // FFprobe also handles raw AAC, DTS and containers without a JS parser.
@@ -21,7 +22,10 @@ export async function mediaTags(file:string):Promise<Omit<Track,'name'>> {
     const data = await probeAudio(file).catch(()=>{throw error})
     if (!data.streams?.[0]?.codec_name) throw error
     const tags = Object.fromEntries(Object.entries(data.format?.tags ?? {}).map(([k,v])=>[k.toLowerCase(),String(v)]))
+    const year = /^(\d{4})\b/.exec(tags.date ?? tags.year ?? '')?.[1]
+    const track = Number((tags.track ?? tags.tracknumber)?.split('/')[0])
     return {duration:Number(data.format?.duration) || undefined,title:tags.title,artist:tags.artist,album:tags.album,genre:tags.genre,
+      year,trackNumber:Number.isSafeInteger(track) && track>0 ? String(track) : undefined,
       genres:tags.genre ? [tags.genre] : undefined}
   }
 }
@@ -38,7 +42,7 @@ export async function previewAudio(file:string,res:ServerResponse) {
 
 export async function probeAudio(file:string) {
   const {stdout} = await promisify(execFile)('ffprobe',[...mediaInput,'-select_streams','a:0',
-    '-show_entries','stream=codec_name,bit_rate,sample_rate,channels,bits_per_raw_sample:format=duration,bit_rate:format_tags=artist,album,title,genre',
+    '-show_entries','stream=codec_name,bit_rate,sample_rate,channels,bits_per_raw_sample:format=duration,bit_rate:format_tags=artist,album,title,genre,date,year,track,tracknumber',
     '-of','json',file],{timeout:15000})
   return JSON.parse(stdout)
 }

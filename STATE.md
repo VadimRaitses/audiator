@@ -1,36 +1,25 @@
-# Audiator v0.5 development status
+# Audiator development status
 
-The package version is still 0.4.0. This snapshot covers work toward v0.5 as of 2026-12-29. See [requirements](REQUIREMENTS.md) for detailed behavior, [architecture](ARCHITECTURE.md) for code locations and [decisions](DECISIONS.md) for design constraints.
+The latest release tag is `v0.5.0`. Metadata discovery is ready for the `v0.6.0` release. See the [changelog](CHANGELOG.md), [roadmap](ROADMAP.MD), and [requirements](REQUIREMENTS.md).
 
-## Working features
+## Released features
 
-- Open Library health beside the volume path to compare one or two collections. After an initial scan, the SQLite dashboard updates as files change. Use Sync for missed USB events or to refresh the separate music tree. Saved reports remain available offline.
-- Preview and save folder artwork from the player. Search Google using artist and album links or the folder discography icon.
+- Duplicate Manager supports side-by-side review, playback switching, intentional duplicate groups, and confirmed single-copy removal.
+- Collections remembers drives, browses and searches cached tracks offline, compares libraries both ways, estimates original file sizes, and edits playlists offline. **Index** starts a background scan of unopened folders. Collections refreshes its own catalog with **Reindex**. Library health watches scanned roots for external file changes.
+- Tag cleanup reviews folder metadata, suggests genres from MusicBrainz, and previews MP3 and FLAC tag edits. M0 Pura playlist export uses card-root paths. See the [user guide](README.md) for library browsing, playback, artwork, conversion, and MP3 repair.
 
-- Inspect technical details from the track row and open folders in the system file manager.
+## Prepared for v0.6.0
 
-- **Try fix** retries individual unreadable tracks and offers confirmed repair of the empty Helium2 counter. The Fix badge also offers confirmed repair of verified gaps and empty secondary ID3 tags.
+- **Tag cleanup → Discover metadata** infers artist and album search terms and finds MusicBrainz release editions. Review track matches with evidence and confidence scores, select individual title, artist, album, year, and track number changes, and preview and save release artwork separately.
+- Optional AcoustID recognition identifies a recording using a local Chromaprint fingerprint. Install `fpcalc` and configure AcoustID keys as described in the [setup guide](README.md#discover-missing-metadata).
+- Album genre search falls back to Apple iTunes Store and provides a manual Google search. MP3 tag saves now handle file-alter preservation flags while keeping audio and unedited frames intact.
 
-- Browse local folders and USB volumes, restore library state, sync branches, search and filter loaded tracks.
-- Review and save MP3 and FLAC tags individually or in batches. **Titles from filenames** previews a distinct title for each selected MP3.
-- Play mixed-format tracks, manage per-library playlists and import or download relative-path M3U files. Optional FFmpeg previews handle additional codecs.
-- Organize tracks by album, delete confirmed tracks, inspect non-MP3 files and convert selected tracks or folder trees to 320 kbps MP3.
-- Switch themes and use the macOS USB troubleshooting guide.
+## Open work
 
-## Next requested work
-
-Duplicate Manager supports side-by-side review, shared playback, intentional groups and single-copy removal. Verify the interface and playback switching on both platforms with disposable libraries.
-
-Collections supports offline catalogs, two-way comparisons, original-size estimates and offline playlist editing. Test with a mounted NAS and physical cards, including reconnects and low free space. File transfer remains deferred to v0.6.
-
-## Open and deferred work
-
-- Decide whether to refresh automatically on reconnect and whether indexing needs folder prioritization, progress, pause or cancellation.
-- Verify exported paths and encoding against a Shanling M0 Pura playlist and test import on the player. Automatic device sync remains unimplemented.
-- The macOS desktop app builds and passes local signature verification. Verify interactive launch, Windows publishing and device access before distribution. See the manual Windows workflow in `.github/workflows/windows.yml`.
+- **v0.7 USB synchronization** is still planned. Collections supplies comparison and size estimates. Transfer previews, confirmed file transfers, device profiles, and direct M0 Pura playlist sync remain open. [Roadmap](ROADMAP.MD#3-usb-synchronization)
+- Verify Duplicate Manager playback on both platforms and Collections with a mounted NAS and physical cards, including reconnects and low free space. Automatic Collections refresh on reconnect, full-index search from the main Library tab, and indexing pause and folder prioritization remain open.
+- Compare exported paths and encoding against a playlist from a physical M0 Pura and verify import on the player. Verify interactive desktop launch, Windows publishing, and device access before distribution. [Windows workflow](.github/workflows/windows.yml)
 
 ## Verification
 
-Run `make test` for type checks and automated tests, then `make start` for interactive checks. Use disposable audio files for write tests. All 93 tests passed, including FFprobe verification of 320 kbps MP3 output. Both affected KINO albums loaded successfully in a read-only check. A read-only check recovered the tags on Sweet Leaf. Browser interaction, live online artwork search, device import and real-library fingerprint accuracy still need manual verification.
-
-Update this snapshot when priorities, verification results or outstanding limitations change.
+All 118 tests and Mac bundle signature verification passed. Live MusicBrainz release search and Apple album genre lookup returned results. The review, selected-field save, and artwork flow passed with simulated providers. Genre edits saved on disposable copies of all nine Mobius tracks with identical audio and unrelated frames. Live AcoustID recognition, artwork retrieval, and real-library fingerprint accuracy still need verification.

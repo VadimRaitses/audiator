@@ -100,7 +100,7 @@ async function readDirectory(root:string, relative:string, next:typeof tracks, e
       if (!/\.mp3$/i.test(name)) {
         const tags = await mediaTags(file)
         next.set(id,{file,name,before,legacy:false,untagged:false,footerTitle:false})
-        rows.push({id,name,...tags,title:tags.title || path.basename(name)})
+        rows.push({id,name,...tags,title:tags.title || path.basename(name),titleMissing:!tags.title})
         continue
       }
       const { common: c, format, native } = await readMetadata(file)
@@ -121,7 +121,8 @@ async function readDirectory(root:string, relative:string, next:typeof tracks, e
           tags.some(tag=>['TIT2','TT2','TITLE'].includes(tag.id.toUpperCase())))
       next.set(id, { file, name, before, legacy, untagged, footerTitle })
       const repairHint=legacy ? undefined : await repairCandidate(file,true).catch(()=>undefined)
-      rows.push({ id,name,legacy,repairHint,title:c.title || path.basename(name),artist:c.artist,album:c.album,genres:c.genres,genre:c.genres?.join(', ') })
+      rows.push({ id,name,legacy,repairHint,duration:format.duration,title:c.title || path.basename(name),titleMissing:!c.title,artist:c.artist,album:c.album,
+        year:c.year?.toString(),trackNumber:c.trackNumber?.toString(),genres:c.genres,genre:c.genres?.join(', ') })
     } catch (e) { rows.push({name,error:message(e)}) }
   }
   const other = entries.filter(e=>e.isFile() && !/\.mp3$/i.test(e.name))

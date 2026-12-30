@@ -1,4 +1,4 @@
-import type { GenreMatch } from '../model'
+import type { AppleGenreMatch, DiscoveryAction, DiscoveryEdit, DiscoveryResult, GenreMatch } from '../model'
 import type { CollectionAction, CollectionResult, DuplicateAction, DuplicateResult, HealthProgress, Artwork, FileInfo, PlaylistAction, PlaylistResult } from '../model'
 import type { LibraryView, SaveResult, Patch, Suggestions, AlbumPlan, AlbumMove, OtherFile, ConversionResult } from '../model'
 
@@ -20,8 +20,10 @@ async function post<T>(action:string, body:object = {}):Promise<T> {
     }
     if (action==='collections' && data.error==='Unknown endpoint')
       throw Error('The running Audiator service does not support Collections. Stop it with Ctrl+C, run make start and use the newly opened tab. For the desktop app, quit and reopen the latest build.')
-    if ((action==='genre-search' || action==='genre-lookup') && data.error==='Unknown endpoint')
+    if (['genre-search','genre-lookup','apple-genre-search'].includes(action) && data.error==='Unknown endpoint')
       throw Error('This Audiator service does not support genre search. Save your edits, run make start and use the new tab. On desktop, quit and reopen the latest build.')
+    if (['discover-metadata','save-discovery'].includes(action) && data.error==='Unknown endpoint')
+      throw Error('Restart Audiator with the latest build to use metadata discovery.')
     if (data.error) throw Error(data.error)
     return data
   }
@@ -37,6 +39,9 @@ export const api = {
   saveCover:(session:string,id:string,version:string|null,jpeg:string)=>post<{saved:boolean}>('save-cover',{session,id,version,jpeg}),
   genreSearch:(session:string,artist:string,album:string)=>post<GenreMatch[]>('genre-search',{session,artist,album}),
   genreLookup:(session:string,{type,id}:GenreMatch)=>post<string[]>('genre-lookup',{session,type,id}),
+  appleGenreSearch:(session:string,artist:string,album:string)=>post<AppleGenreMatch[]>('apple-genre-search',{session,artist,album}),
+  discoverMetadata:(session:string,action:DiscoveryAction)=>post<DiscoveryResult>('discover-metadata',{session,action}),
+  saveDiscovery:(session:string,edits:DiscoveryEdit[])=>post<SaveResult>('save-discovery',{session,edits}),
   searchCovers:(session:string,query:string)=>post<{id:string,title:string,artist?:string,year?:string}[]>('cover-search',{session,query}),
   info:(session:string,name:string)=>post<FileInfo>('info',{session,name}),
   openFolder:(session:string,relative:string)=>post<{opened:boolean}>('open-folder',{session,relative}),

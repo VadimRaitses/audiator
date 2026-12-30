@@ -18,6 +18,32 @@ test('rejects unsupported tags and malformed audio', () => {
   for (const input of ['ID3\x02','invalid']) assert.throws(()=>edit(Buffer.from(input),{genre:'Rock'}))
 })
 
+test('tag-only edits preserve file-alter flags and the original empty encoder frame', () => {
+  function frame(id,body,status=0,format=0) {
+    return Buffer.concat([Buffer.from(id),Buffer.from([0,0,0,body.length,status,format]),Buffer.from(body)])
+  }
+  for (const [version,flag] of [[3,0x40],[4,0x20]]) {
+    const header = Buffer.from([73,68,51,version,0,0,0,0,0,100])
+    const encoder = frame('TENC','\0',flag)
+    const link = frame('WXXX','\0\0url')
+    const tag = (...frames)=>Buffer.concat([header,...frames],110)
+    const original = tag(encoder,link,frame('TCON','\0Old',flag))
+    const saved = edit(original,{genre:'Metal'})
+    const expected = frame('TCON',version===3 ? '\0Metal' : '\x03Metal',flag)
+    assert.deepEqual(saved,tag(encoder,link,expected))
+
+    const readOnly = version === 3 ? 0x20 : 0x10
+    const tagAlter = version === 3 ? 0x80 : 0x40
+    for (const unsafe of [
+      frame('TCON','\0Old',readOnly),frame('WXXX','\0\0url',tagAlter),
+      frame('TENC','\0',flag | 1),frame('TENC','\0',flag,1),
+      frame('BAD!','\0'),frame('WXXX','x'.repeat(100))
+    ]) {
+      assert.throws(()=>edit(tag(encoder,unsafe),{genre:'Metal'}),/Unsupported or damaged ID3 frame/)
+    }
+  }
+})
+
 test('preserves flagged TLEN and empty secondary tags or padding before verified audio',async t=>{
   const fs=require('node:fs/promises')
   const path=require('node:path')

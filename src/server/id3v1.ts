@@ -1,5 +1,6 @@
 import type { Patch } from '../model'
 import { genres } from '../genres'
+import { validateNumbers } from './tag-numbers'
 
 const decoder = new TextDecoder('windows-1251')
 const bytes = new Map<string,number>()
@@ -31,10 +32,18 @@ function encode(value:string, path:string) {
 export function editLegacy(original:Buffer, patch:Patch, path:string) {
   if (original.length !== 128 || original.toString('latin1',0,3)!=='TAG')
     throw Error('No existing ID3v1 or ID3v2 tag. File unchanged.')
+  validateNumbers(patch)
   const updated = Buffer.from(original)
   if (patch.title) encode(patch.title,path).copy(updated,3)
   if (patch.artist) encode(patch.artist,path).copy(updated,33)
   if (patch.album) encode(patch.album,path).copy(updated,63)
+  if (patch.year) updated.write(patch.year,93,4,'ascii')
+  if (patch.trackNumber) {
+    // ID3v1.1 uses the final two comment bytes for a zero separator and track.
+    if (original[125]!==0) throw Error('The ID3v1 comment occupies the track field. File unchanged.')
+    if (Number(patch.trackNumber)>255) throw Error('ID3v1 track numbers are limited to 255.')
+    updated[126] = Number(patch.trackNumber)
+  }
   if (patch.genre) {
     const code = genres.indexOf(patch.genre)
     if (code < 0) throw Error('ID3v1 requires a standard genre name such as Rock or Metal.')

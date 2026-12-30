@@ -428,3 +428,18 @@ tr:hover .row-actions,tr:focus-within .row-actions{opacity:1;pointer-events:auto
 .genre-results button{width:100%;text-align:left;padding:8px;margin-bottom:3px;overflow-wrap:anywhere}
 .genre-results button[aria-pressed=false]{background:var(--raised);color:var(--text)}
 .genre-lookup .dup-tools{max-height:18vh;overflow:auto}
+.discovery-dialog{width:min(760px,calc(100vw - 32px))}
+.discovery-dialog h2{color:var(--text)}
+.discovery-content{max-height:60vh;overflow:auto;overscroll-behavior:contain}
+.discovery-content form,.discovery-art{display:flex;flex-wrap:wrap;align-items:end;gap:8px}
+.discovery-content form label{flex:1 1 180px}
+.discovery-content label input:not([type=checkbox]),.discovery-content select{display:block;width:100%;max-width:none;margin:4px 0 6px}
+.discovery-content details,.discovery-results{padding:10px 0;border-bottom:1px solid var(--divider)}
+.discovery-content summary{cursor:pointer}
+.discovery-results button{display:block;text-align:left;margin:4px 0;background:var(--raised);color:var(--text)}
+.discovery-results button:hover{background:var(--highlight)}
+.discovery-content table{width:100%;margin-top:10px}
+.discovery-content td,.discovery-content th{padding:6px;text-align:left;overflow-wrap:anywhere}
+.discovery-art>div{align-self:start}
+.discovery-art img{display:block;width:120px;max-height:140px;object-fit:contain;margin:5px 0}
+.discovery-status{white-space:pre-line}

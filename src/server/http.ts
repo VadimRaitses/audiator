@@ -1,4 +1,6 @@
 import { genreLookup, genreSearch } from './genre-search'
+import { appleGenreSearch } from './apple-genre'
+import { discoverMetadata } from './metadata-discovery'
 import { collections } from './collections'
 import { duplicates } from './duplicates'
 import { health, latestHealth } from './health'
@@ -20,7 +22,7 @@ import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
 import { tryFix, library, scan, folder, syncFolder, findOtherFolders, restoreLibrary } from './library'
 import { message } from './state'
-import { save } from './save'
+import { save, saveDiscovery } from './save'
 
 const run = promisify(execFile)
 const token = randomUUID()
@@ -59,7 +61,7 @@ export function start() {
     try {
       let body = ''
       for await (const chunk of req.setEncoding('utf8')) body += chunk
-      if (!['/genre-search','/genre-lookup','/collections','/duplicates','/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
+      if (!['/genre-search','/genre-lookup','/apple-genre-search','/discover-metadata','/save-discovery','/collections','/duplicates','/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
       const data = JSON.parse(body || '{}')
       if (req.url === '/collections') return res.end(JSON.stringify(await collections(data.action)))
       if (req.url === '/health' && data.action==='latest' && (!library || data.session===library.session))
@@ -75,6 +77,9 @@ export function start() {
         : req.url === '/save-cover' ? await saveCover(data.id,data.version,data.jpeg)
         : req.url === '/genre-search' ? await genreSearch(data.artist,data.album)
         : req.url === '/genre-lookup' ? await genreLookup(data.type,data.id)
+        : req.url === '/apple-genre-search' ? await appleGenreSearch(data.artist,data.album)
+        : req.url === '/discover-metadata' ? await discoverMetadata(data.action)
+        : req.url === '/save-discovery' ? await saveDiscovery(data.edits)
         : req.url === '/cover-search' ? await searchCovers(data.query)
         : req.url === '/info' ? await fileInfo(data.name)
         : req.url === '/open-folder' ? await openFolder(data.relative)

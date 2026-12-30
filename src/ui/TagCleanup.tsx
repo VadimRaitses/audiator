@@ -1,8 +1,9 @@
 import { GenreLookup, genreQuery } from './GenreLookup'
+import { MetadataDiscovery } from './MetadataDiscovery'
 import { genres, standardGenre } from '../genres'
 import { fields as keys } from '../model'
 import {useEffect,useMemo,useState} from 'react'
-import type {LibraryView,Patch,Track} from '../model'
+import type {DiscoveryEdit,LibraryView,Patch,SaveResult,Track} from '../model'
 import {editableTags} from '../formats'
 import {api} from './api'
 import {compare} from './browse'
@@ -72,11 +73,12 @@ interface Props {
   library:LibraryView
   open:(dir:string)=>Promise<void>
   save:(ids:string[],patch:Patch)=>Promise<void>
+  saveDiscovery:(edits:DiscoveryEdit[])=>Promise<SaveResult>
   status:string
   report:(error:string)=>void
 }
 
-export function TagCleanup({library,open,save,status,report}:Props){
+export function TagCleanup({library,open,save,saveDiscovery,status,report}:Props){
   const [lookup,showLookup]=useState(false)
   const [suggestion,suggest]=useState<{dir:string,value:string}>()
   const [index,setIndex]=useState<Track[]>([])
@@ -149,23 +151,26 @@ export function TagCleanup({library,open,save,status,report}:Props){
           {lookup && <GenreLookup session={library.session} initial={genreQuery(dir || library.root,[],{},true)}
             legacy={false} close={()=>showLookup(false)} choose={value=>{suggest({dir,value});showLookup(false)}}/>}
         </> :
-        <FolderEditor key={active.dir} node={active} library={library} save={save}
+        <FolderEditor key={active.dir} node={active} library={library} save={save} saveDiscovery={saveDiscovery}
           suggestion={suggestion && (!suggestion.dir || dir.startsWith(suggestion.dir+'/')) ? suggestion.value : undefined}/>}
     </div>
   </div>
 }
 
-function FolderEditor({node,library,save,suggestion}:{node:Node,suggestion?:string}&Pick<Props,'library'|'save'>){
+function FolderEditor({node,library,save,saveDiscovery,suggestion}:{node:Node,suggestion?:string}&Pick<Props,'library'|'save'|'saveDiscovery'>){
   const [lookup,showLookup]=useState(false)
+  const [discovery,showDiscovery]=useState(false)
   const {dir,rows}=node
   const [selected,select]=useState(()=>new Set(rows.filter(editable).map(r=>r.id!)))
   const [draft,setDraft]=useState<Patch>({})
   const [review,preview]=useState(false)
   const {changed,patch,legacy,invalidGenre}=cleanupChanges(rows,selected,draft)
   const writable=rows.filter(editable)
+  const discoverable=rows.filter((row):row is Track & {id:string}=>!!row.id && !row.error && editableTags(row.name))
   const set=(key:Field,value:string)=>setDraft(old=>({...old,[key]:value}))
   const options={genre:'',artist:parent(dir)?label(parent(dir)):'',album:dir?label(dir):''}
   return <>
+    {!!discoverable.length && <div className="dup-tools"><button onClick={()=>showDiscovery(true)}>Discover metadata</button></div>}
     <div className="cleanup-fields">
       {keys.map(key=><div key={key}>
         <label>{key[0].toUpperCase()+key.slice(1)}{node.issues.includes(key) && <b> · Review</b>}
@@ -213,6 +218,8 @@ function FolderEditor({node,library,save,suggestion}:{node:Node,suggestion?:stri
     {lookup && <GenreLookup session={library.session} legacy={legacy}
       initial={genreQuery(dir || library.root.split(/[\\/]/).pop() || '',writable.filter(r=>selected.has(r.id!)),draft)}
       close={()=>showLookup(false)} choose={value=>{set('genre',value);showLookup(false)}}/>}
+    {discovery && <MetadataDiscovery session={library.session} folder={dir || library.root} tracks={discoverable}
+      readOnly={library.readOnly} close={()=>showDiscovery(false)} save={saveDiscovery}/>}
     {review && <dialog className="error-dialog" aria-label="Review tag changes" ref={el=>{if(el && !el.open) el.showModal()}} onCancel={()=>preview(false)}>
       <h2>Update {changed.length} tracks?</h2><strong>{dir || library.root}</strong>
       <div className="cleanup-preview">{changed.map(t=><p key={t.id}><strong>{t.name.split('/').pop()}</strong>

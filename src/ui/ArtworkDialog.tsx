@@ -9,9 +9,9 @@ interface Props {
   close:(saved:boolean)=>void
 }
 
-async function toJpeg(url:string) {
-  const image = new Image()
-  image.src = url
+export async function toJpeg(source:string|HTMLImageElement) {
+  const image = typeof source==='string' ? new Image() : source
+  if (typeof source==='string') image.src = source
   await image.decode()
   const scale = Math.min(1,1000/Math.max(image.naturalWidth,image.naturalHeight))
   const canvas = document.createElement('canvas')
