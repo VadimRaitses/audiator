@@ -4,7 +4,7 @@ import { editLegacy } from './id3v1'
 import { genres } from '../genres'
 import fs, { type FileHandle } from 'node:fs/promises'
 import { constants } from 'node:fs'
-import { parseBuffer, parseFile } from 'music-metadata'
+import { parseBuffer, parseFile, type ICommonMetadata } from 'music-metadata'
 import type { Patch } from '../model'
 import { edit, tagLength, decoderView, emptyHeliumCounter } from './tags'
 import { message, stamp } from './state'
@@ -25,7 +25,9 @@ export async function readMetadata(path:string,skipCovers=true) {
       const sample = await readAt(file,0,Math.min(size,length+65536))
       // Validate the entire frame chain before accepting the alternate boundary.
       edit(sample.subarray(0,length),{})
-      return await parseBuffer(decoderView(sample),{mimeType:'audio/mpeg'},options)
+      const metadata = await parseBuffer(decoderView(sample),{mimeType:'audio/mpeg'},options)
+      // A duration estimated from this abbreviated sample cannot identify the whole song.
+      return sample.length<size ? {...metadata,format:{...metadata.format,duration:undefined}} : metadata
     } finally {
       await file.close()
     }
@@ -94,6 +96,15 @@ interface TagOptions {
   footerOnly:boolean
 }
 
+function verifyPatch(common:ICommonMetadata, patch:Patch) {
+  if (patch.trackNumber && common.trackTotal && Number(patch.trackNumber)>common.trackTotal)
+    throw Error('The selected track number exceeds the existing track total.')
+  for (const key of Object.keys(patch) as (keyof Patch)[]) {
+    const actual = key==='genre' ? common.genres?.join(', ') : common[key]?.toString()
+    if (actual!==patch[key]) throw Error('Could not verify '+key)
+  }
+}
+
 // Some older encoders left a second empty ID3 tag and zero padding before the audio.
 async function verifyAudioBoundary(file:FileHandle,length:number,size:number) {
   const sync=await readAt(file,length,2)
@@ -158,10 +169,7 @@ export async function updateTag(path:string, expected:string, patch:Patch, optio
     if (/\.flac$/i.test(name) && !options.repair) {
       const {original,updated} = await flacEdit(file,stat.size,patch,readAt)
       const {common} = await parseBuffer(updated,{mimeType:'audio/flac'},{skipCovers:true})
-      for (const [key,value] of Object.entries(patch)) {
-        const actual = key==='genre' ? common.genres?.join(', ') : common[key as 'artist'|'album'|'title']
-        if (actual!==value) throw Error('Could not verify '+key)
-      }
+      verifyPatch(common,patch)
       await commit(0,original,updated)
       return common.genres
     }
@@ -230,10 +238,7 @@ export async function updateTag(path:string, expected:string, patch:Patch, optio
     const original = Buffer.concat([header,await readAt(file,10,length-10)])
     const updated = edit(original,patch)
     const {common} = await parseBuffer(decoderView(updated),{mimeType:'audio/mpeg'},{skipCovers:true, id3v23Separator:''})
-    for (const [key,value] of Object.entries(patch)) {
-      const actual = key === 'genre' ? common.genres?.join(', ') : common[key as 'artist'|'album'|'title']
-      if (actual !== value) throw Error('Could not verify '+key)
-    }
+    verifyPatch(common,patch)
 
     await commit(0,original,updated)
     return common.genres

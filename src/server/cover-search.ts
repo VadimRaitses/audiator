@@ -1,6 +1,8 @@
 const headers = {'User-Agent':'Audiator/1.0 (https://github.com/VadimRaitses/audiator)'}
 let nextSearch = 0
 const releases = new Set<string>()
+const releaseCovers = new Set<string>()
+const mbid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 interface Release {
   id:string
   title:string
@@ -19,10 +21,20 @@ export async function searchCovers(query:string) {
   }))
 }
 
+export function releaseCover(id:string) {
+  if (!mbid.test(id)) throw Error('Invalid release')
+  releaseCovers.delete(id)
+  if (releaseCovers.size>=100) releaseCovers.delete(releaseCovers.values().next().value!)
+  releaseCovers.add(id)
+  return '/cover/release-'+id+'?online=1'
+}
+
 // Only follow Cover Art Archive redirects to Internet Archive image servers.
 export async function onlinePicture(id:string) {
-  if (!releases.has(id) || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) throw Error('Invalid release')
-  let url = new URL('https://coverartarchive.org/release-group/'+id+'/front-500')
+  const release = id.startsWith('release-')
+  const key = release ? id.slice(8) : id
+  if (!mbid.test(key) || !(release ? releaseCovers : releases).has(key)) throw Error('Invalid release')
+  let url = new URL('https://coverartarchive.org/'+(release?'release/':'release-group/')+key+'/front-500')
   const signal = AbortSignal.timeout(15000)
   for (let hop=0;hop<5;hop++) {
     const response = await fetch(url,{headers,signal,redirect:'manual'})

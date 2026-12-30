@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Discover MusicBrainz releases from album folders and recognize individual songs with AcoustID. Review match evidence and approve individual tags, including release year and track number. Preview matched release artwork and save it as a folder cover.
+- Save MP3 tag edits when existing ID3 frames carry the file-alter preservation flag. Preserve unrelated frames and audio bytes.
+- Fall back to Apple iTunes Store for album genre suggestions when MusicBrainz has no result or is unavailable. Show the matched album and allow a manual Google search.
+
 ## 0.5.0
 
 - Suggest genres from MusicBrainz in Tag cleanup by artist or album.

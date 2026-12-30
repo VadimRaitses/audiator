@@ -16,7 +16,7 @@ import { ThemePicker } from './ThemePicker'
 import { ErrorDialog } from './ErrorDialog'
 import { UsbGuide } from './UsbGuide'
 import { useEffect, useMemo, useState } from 'react'
-import type { HealthReport, FileInfo, LibraryView, Patch, Track, AlbumPlan, AlbumMove, OtherFile, PlaylistAction } from '../model'
+import type { DiscoveryEdit, HealthReport, FileInfo, LibraryView, Patch, Track, AlbumPlan, AlbumMove, OtherFile, PlaylistAction } from '../model'
 import { api } from './api'
 import { buildTree } from './browse'
 import { defaults, navigate, remember, restore, visibleTracks, type Selection } from './session'
@@ -292,7 +292,8 @@ export function App() {
           if (!result.batchReadOnly || item.error !== result.warning) errors.push(row.name+' — '+item.error)
           return row
         }
-        return {...row,...(fromNames ? {title:filenameTitle(row.name)} : patch),genres:item.genres}
+        return {...row,...(fromNames ? {title:filenameTitle(row.name)} : patch),
+          titleMissing:!item.unchanged && (fromNames || patch.title) ? false : row.titleMissing,genres:item.genres}
       })
       setLibrary({...library,readOnly:!!result.batchReadOnly,rows:updated,updatedFolders:result.updatedFolders,suggestions:result.suggestions})
       const failed = ids.filter(id=>byId.get(id)?.error)
@@ -312,6 +313,24 @@ export function App() {
         setStatus(summary)
       }
     })
+  }
+
+  async function saveDiscovery(edits:DiscoveryEdit[]) {
+    const result=await api.saveDiscovery(session,edits)
+    const saved=new Set(result.results.filter(item=>!item.error && !item.unchanged).map(item=>item.id))
+    const patches=new Map(edits.filter(edit=>saved.has(edit.id)).map(({id,patch})=>[id,patch]))
+    setLibrary(current=>current.session!==session ? current : {...current,readOnly:!!result.batchReadOnly,
+      rows:current.rows.map(row=>{
+        const patch=row.id ? patches.get(row.id) : undefined
+        return patch ? {...row,...patch,titleMissing:patch.title ? false : row.titleMissing} : row
+      }),
+      updatedFolders:result.updatedFolders,suggestions:result.suggestions})
+    setSelection(current=>{
+      const titles={...current.titles}
+      for (const [id,patch] of patches) if (patch.title) delete titles[id]
+      return {...current,titles}
+    })
+    return result
   }
 
   function removeTrack() {
@@ -351,7 +370,7 @@ export function App() {
         </header>
         {usb && <UsbGuide/>}
         {tab==='cleanup' && <TagCleanup key={session} library={library} open={loadCleanupFolder}
-          save={async(ids,patch)=>{await save(patch,false,ids)}} status={status} report={setProblem}/>}
+          save={async(ids,patch)=>{await save(patch,false,ids)}} saveDiscovery={saveDiscovery} status={status} report={setProblem}/>}
         {tab==='collections' && <Collections active={root} report={setProblem} onLists={(path,playlists)=>{
           setLibrary(old=>old.root===path ? {...old,playlists} : old)
           if (path===root) {setPlaylistId(undefined);setPlaylistRows([])}

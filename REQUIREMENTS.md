@@ -71,13 +71,14 @@
 - Preserve literal slashes in ID3v2.3 artist names such as AC/DC during scanning and save verification.
 - Append one ID3v1 footer on the first edit of an untagged MP3. Preserve every existing audio byte and reuse the footer for later edits.
 - Support standard ID3v2.3 and ID3v2.4 tags up to 32 MiB. Reuse padding, preserve unrelated frames and report additional space required when an edit cannot fit. Never shift the audio for a tag edit.
+- Allow the file-alter preservation flag on ID3v2.3 and ID3v2.4 frames during tag-only saves. Preserve the flag and unrelated frames.
 - For ID3v1, limit title, artist and album to 30 bytes each in the 128-byte footer. Restrict genre to supported standard names. Treat legacy Cyrillic decoding as an estimate.
 - Warn users to keep the drive connected. Interrupting a direct write can damage metadata.
 - Recover ID3v2.3 tags with an empty Helium2 play counter immediately followed by a HeliumID private frame. Validate the remaining frames and preserve the counter header, private data and audio when editing.
 
 ### Delayed MP3 audio
 
-- Support ID3v2.3 duration frames with the file-alter flag. Preserve empty secondary ID3 tags and zero padding before audio, verifying three MP3 frames after gaps up to 64 KiB.
+- Preserve empty secondary ID3 tags and zero padding before audio, verifying three MP3 frames after gaps up to 64 KiB.
 
 - When a legacy or untagged file starts with unrelated bytes, verify three consecutive MPEG Layer III frames within a bounded scan before editing the footer. Preserve leading bytes and audio. This does not restore missing audio.
 - Search for the first valid frame sequence within the first 4 MiB. Reject footer edits when MPEG audio cannot be verified.
@@ -171,10 +172,16 @@
 
 ### Folder-based tag cleanup
 
-- Offer opt-in MusicBrainz genre suggestions by artist or album. Let users edit search terms, choose among matches and review a genre before saving. Allow reuse in child albums and disable unsupported ID3v1 choices.
+- Offer opt-in MusicBrainz genre suggestions by artist or album. Fall back to Apple iTunes Store for a matching artist and album if MusicBrainz has no suggestion or is unavailable. Show the source and album with Apple suggestions and offer a manual Google search. Let users edit search terms, choose among matches and review a genre before saving. Allow reuse in child albums and disable unsupported ID3v1 choices.
 
 - Group loaded and indexed tracks by physical folder. Show counts for missing or mixed artist, album and genre values and provide search and filtering. Prefer loaded rows over cached entries.
 - Show value frequencies and folder suggestions. Let users select tracks missing a particular field and review individual changes. Leave blank fields untouched and exclude subfolders, unsupported formats and unreadable tracks. Use the existing confirmed in-place tag writer.
+
+### Metadata discovery
+
+- Infer search terms from a selected folder and its current tags. Let the user choose a MusicBrainz release edition. Compare its track list with the folder and show match evidence and confidence. Leave ambiguous tracks unmatched.
+- Offer opt-in song recognition with Chromaprint and AcoustID. Send the fingerprint, duration and API credentials. Offer recording title and artist and let the user choose an associated release.
+- Show current and suggested values for title, artist, album, release year and track number. Apply only fields the user selects. Verify writes and preserve audio and unrelated metadata. Show artwork from the selected release when available and let the user save it separately using the folder artwork workflow.
 
 ### Duplicate management
 

@@ -1,5 +1,6 @@
 import type { FileHandle } from 'node:fs/promises'
 import type { Patch } from '../model'
+import { validateNumbers, withTrackNumber, withYear } from './tag-numbers'
 
 // Keep the vendor, artwork, unknown comments, block order and audio offset intact.
 function number(value:number) {
@@ -22,11 +23,20 @@ function comments(body:Buffer, patch:Patch) {
   const count = body.readUInt32LE(pos)
   pos+=4
   const entries:Buffer[] = []
-  const updates = new Map(Object.entries(patch).map(([k,v])=>[k.toUpperCase(),v]))
+  validateNumbers(patch)
+  const updates = new Map(Object.entries(patch).map(([k,v])=>[k==='year' ? 'DATE' : k.toUpperCase(),v]))
+  const replaced = new Set<string>()
   for (let i=0;i<count;i++) {
     const item = field()
-    const key = item.toString('utf8',0,item.indexOf('=')).toUpperCase()
+    const separator = item.indexOf('=')
+    const key = item.toString('utf8',0,separator).toUpperCase()
     if (!updates.has(key)) entries.push(item)
+    else if (key==='DATE' || key==='TRACKNUMBER') {
+      if (replaced.has(key)) throw Error('Multiple FLAC '+key+' comments. File unchanged.')
+      const previous = item.toString('utf8',separator+1)
+      updates.set(key,key==='DATE' ? withYear(previous,patch.year!) : withTrackNumber(previous,patch.trackNumber!))
+      replaced.add(key)
+    }
   }
   if (pos!==body.length) throw Error('Unexpected FLAC comment layout')
   for (const [key,value] of updates) entries.push(Buffer.from(key+'='+value))

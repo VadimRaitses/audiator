@@ -71,13 +71,19 @@ Review the paths, formats and quality before deciding what to keep. Lossless and
 
 ## Tag cleanup
 
-Select an artist or album folder and click **Suggest genre online**. Check the names, then search MusicBrainz by artist or album. Only the search names and selected MusicBrainz ID go online. Pick a genre to preview it before saving. For an artist folder without tracks, open a child album and click **Artist suggestion** to use your pick.
+Select an artist or album folder and click **Suggest genre online**. Check the names, then search MusicBrainz by artist or album. If an album search finds no genre or MusicBrainz is unavailable, Audiator checks Apple iTunes Store for the same artist and album. **Search Google** opens a manual genre search. The lookup sends your search terms and any selected MusicBrainz ID. Pick a genre to preview it before saving. For an artist folder without tracks, open a child album and click **Artist suggestion** to use your pick.
 
 Open **Tag cleanup** to review artists, albums and genres by physical folder. A warning count includes folders below that branch. Turn on **Only missing or mixed tags** to narrow the tree. Index the drive under **Collections** to include unopened albums.
 
 Select a folder to load its tracks. Click a spelling to use it, choose **From folder** for a suggested name, or type a correction. **Select missing** under a field selects only tracks missing that field. For a compilation, leave Artist blank to preserve each performer.
 
 Review the before and after values, then confirm **Save tags**. Only changed, selected MP3 and FLAC tracks directly inside the folder are updated. Subfolders are excluded. Writes are in place without backups.
+
+### Discover missing metadata
+
+In **Tag cleanup**, select a folder with MP3 or FLAC tracks, then click **Discover metadata**. Check the artist and album Audiator inferred and click **Find release**. Choose the edition to compare tracks. The review shows current and proposed values and the evidence behind each track match. Select the fields you want to apply, or use **Select missing fields**. Click **Save selected tags** to write them. A matched release can also offer artwork from Cover Art Archive. Preview it and save it separately as `cover.jpg`.
+
+If you know only the audio, open **Recognize a song with AcoustID**, choose a track and click **Recognize song**. Install the Chromaprint `fpcalc` command on the app's PATH and enter your AcoustID application and user keys under **AcoustID keys**. The server also accepts `ACOUSTID_API_KEY` and `ACOUSTID_USER_KEY` from its environment. Audiator sends a fingerprint and duration to AcoustID and keeps the audio local. Review a recording's title and artist directly or choose an associated release to recover album information. [Chromaprint downloads](https://github.com/acoustid/chromaprint/releases) · [AcoustID keys and service requirements](https://acoustid.org/webservice#api-keys)
 
 ## Duplicate Manager
 

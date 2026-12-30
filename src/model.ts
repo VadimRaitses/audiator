@@ -1,10 +1,11 @@
 export const fields = ['artist', 'album', 'genre'] as const
 export type Field = typeof fields[number]
-export type Patch = Partial<Record<Field | 'title', string>>
+export type Patch = Partial<Record<Field | 'title' | 'year' | 'trackNumber', string>>
 export type Track = Patch & {
   id?: string
   name: string
   title?: string
+  titleMissing?: boolean
   duration?: number
   legacy?: boolean
   repairHint?: 'padding'|'counter'
@@ -211,4 +212,58 @@ export interface GenreMatch {
   id:string
   type:'artist'|'release-group'
   label:string
+}
+
+export interface AppleGenreMatch {
+  id:number
+  label:string
+  genre:string
+}
+
+export interface DiscoveryRelease {
+  id:string
+  title:string
+  artist?:string
+  date?:string
+  country?:string
+  trackCount?:number
+  score?:number
+}
+
+export interface DiscoveryRecording {
+  id:string
+  title:string
+  artist?:string
+  score:number
+  releases:DiscoveryRelease[]
+}
+
+export interface DiscoveryTrackMatch {
+  id:string
+  patch:Patch
+  score:number
+  evidence:string[]
+}
+
+export interface DiscoveryPreview {
+  release:DiscoveryRelease
+  cover?:string
+  tracks:DiscoveryTrackMatch[]
+}
+
+export type DiscoveryAction =
+  | {kind:'search',artist:string,album:string}
+  | {kind:'recognize',id:string,clientKey?:string,userKey?:string}
+  | {kind:'release',id:string,ids:string[],recording?:{trackId:string,id:string}}
+
+export interface DiscoveryResult {
+  releases?:DiscoveryRelease[]
+  recordings?:DiscoveryRecording[]
+  preview?:DiscoveryPreview
+}
+
+export interface DiscoveryEdit {
+  id:string
+  patch:Patch
+  before:Patch
 }
