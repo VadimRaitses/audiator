@@ -9,7 +9,9 @@ import { searchCovers, onlinePicture } from './cover-search'
 import { chooseFolder } from './platform'
 import { fileInfo, openFolder } from './file-info'
 import { managePlaylist } from './playlists'
+import { organizeTracks } from './organization'
 import { planAlbums, moveAlbums } from './organize'
+import { importTrack } from './import-tracks'
 import { listOther, convertFile } from './convert'
 import { deleteTrack } from './delete-track'
 import { streamAudio } from './audio'
@@ -20,7 +22,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
-import { tryFix, library, scan, folder, syncFolder, findOtherFolders, restoreLibrary } from './library'
+import { tryFix, library, scan, folder, syncFolder, findOtherFolders, restoreLibrary, refreshLibraryDirectories } from './library'
 import { message } from './state'
 import { save, saveDiscovery } from './save'
 
@@ -59,9 +61,16 @@ export function start() {
     if (busy) return res.end(JSON.stringify({busy:true,error:'Another operation is running'}))
     busy = true
     try {
+      if (req.url?.startsWith('/import-track?')) {
+        const params = new URL(req.url,'http://'+host).searchParams
+        if (!library || params.get('session')!==library.session) throw Error('Library changed. Choose the folder again.')
+        const imported = await importTrack(library,params.get('relative') ?? '',params.get('name') ?? '',
+          Number(params.get('size')),req)
+        return res.end(JSON.stringify(imported))
+      }
       let body = ''
       for await (const chunk of req.setEncoding('utf8')) body += chunk
-      if (!['/genre-search','/genre-lookup','/apple-genre-search','/discover-metadata','/save-discovery','/collections','/duplicates','/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
+      if (!['/genre-search','/genre-lookup','/apple-genre-search','/discover-metadata','/save-discovery','/collections','/duplicates','/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/organize','/import-refresh','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
       const data = JSON.parse(body || '{}')
       if (req.url === '/collections') return res.end(JSON.stringify(await collections(data.action)))
       if (req.url === '/health' && data.action==='latest' && (!library || data.session===library.session))
@@ -91,6 +100,8 @@ export function start() {
         : req.url === '/convert' ? await convertFile(data.id,data.replace)
         : req.url === '/albums' ? await planAlbums(data.relative)
         : req.url === '/move-albums' ? await moveAlbums(data.relative,data.moves)
+        : req.url === '/organize' ? await organizeTracks(data.action)
+        : req.url === '/import-refresh' ? await refreshLibraryDirectories(data.directories)
         : req.url === '/sync' ? await syncFolder(data.relative)
         : req.url === '/delete' ? await deleteTrack(data.id)
         : await save(data)

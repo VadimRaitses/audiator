@@ -73,7 +73,7 @@ Review the paths, formats and quality before deciding what to keep. Lossless and
 
 Select an artist or album folder and click **Suggest genre online**. Check the names, then search MusicBrainz by artist or album. If an album search finds no genre or MusicBrainz is unavailable, Audiator checks Apple iTunes Store for the same artist and album. **Search Google** opens a manual genre search. The lookup sends your search terms and any selected MusicBrainz ID. Pick a genre to preview it before saving. For an artist folder without tracks, open a child album and click **Artist suggestion** to use your pick.
 
-Open **Tag cleanup** to review artists, albums and genres by physical folder. A warning count includes folders below that branch. Turn on **Only missing or mixed tags** to narrow the tree. Index the drive under **Collections** to include unopened albums.
+Open **Tag cleanup** to review artists, albums and genres by physical folder. Use the player at the top to listen to tracks in the folder you’re reviewing. A warning count includes folders below that branch. Turn on **Only missing or mixed tags** to narrow the tree. Index the drive under **Collections** to include unopened albums.
 
 Select a folder to load its tracks. Click a spelling to use it, choose **From folder** for a suggested name, or type a correction. **Select missing** under a field selects only tracks missing that field. For a compilation, leave Artist blank to preserve each performer.
 
@@ -100,9 +100,15 @@ In the screenshot, **Beatles → Let It Be** opens three MP3s. Copy 1 is encoded
 3. **Keep intentional copies.** If you want a copy on each drive, choose **Keep all as intentional**. Use the **Intentional** filter to return the group to review.
 4. **Review removal.** Select **Keep** on the version you want, then **Review removal** on another. Check both paths, potential metadata loss, estimated space savings and affected Audiator playlists.
 
+Use **Open folder** on a copy to inspect its location in Finder or File Explorer. When multiple duplicate groups share a folder, choose **Review groups in this folder** to see them together. After a removal, Audiator keeps the surviving group in view or continues the review in the same folder.
+
+After a drive reconnects, you can listen to an available copy and choose **Keep** while Audiator rechecks the saved matches. Removal becomes available after both files are verified against the refreshed index.
+
 **Deletion is permanent.** Audiator asks for confirmation one file at a time. It does not create a backup, transfer tags or update exported M3U files.
 
 ## Album artwork and search
+
+In **Music library**, switch from **Tracks** to **Album artwork** to browse albums from the loaded tracks and current filters. Select a cover to open the album’s tracks. Audiator uses local folder or embedded artwork and shows a placeholder when a cover is unavailable.
 
 Click the cover or music note beside the current player title. The preview uses a folder cover first and falls back to embedded artwork. Select a picture already in the folder, choose **Browse photos** for a local image, or edit the suggested artist and album and click **Search online**.
 
@@ -139,6 +145,8 @@ Edit tags on MP3 and native FLAC tracks, including mixed selections. For FLAC, A
 
 ## Folder browsing
 
+To import new music, choose the destination folder in **Music library** and drop audio files or folders onto the import area. You can also use **Choose audio files**. Review the destination and click **Import**. Audiator copies supported audio, keeps any dropped folder structure, and skips filenames already present at the destination. The original files stay where they are.
+
 Selecting a drive reads its top-level folders and supported audio files. Click a folder to load its direct tracks and subfolders. Search, filters, and bulk selection apply only to loaded tracks. Collapsing a folder keeps its tracks in memory.
 
 Audiator creates `audiator.sqlite` in the project root on first selection. It remembers discovered folder paths and expansion states by selected absolute path. On startup, Audiator opens the most recently used accessible library. If all saved paths are unavailable, the picker lists them in recent order. Reconnect a drive, click a path to retry, or choose another folder. Click a restored folder to load its tracks. After moving files in Finder, hover over the common parent of the old and new folders and click **↻ Sync**. This checks that folder and all its subfolders, updates playback paths and refreshes SQLite. Use ↻ beside **Loaded tracks** to scan the whole library. Sync does not modify MP3s.
@@ -172,6 +180,8 @@ For untagged MP3s, the first save appends a verified 128-byte ID3v1 footer. Subs
 
 Audiator edits existing standard ID3v2.3 or ID3v2.4 tags up to 32 MiB. It uses available padding, verifies written bytes and batches successful catalog changes after the file updates. It skips edits that would require moving audio. No temporary MP3 or backup is created. Keep the drive connected until saving finishes. An interruption during a direct write can damage a tag.
 
+For supported MP3s with two adjacent, populated ID3 tags, a normal save updates the selected fields in both tags. Other frames and audio stay in place.
+
 For MP3s with only an existing ID3v1 footer, Audiator edits the final 128 bytes directly. Title, artist and album each allow 30 bytes. Genre must match a standard ID3v1 or Winamp name. Audiator infers Windows-1251 from Cyrillic paths or likely misdecoded text. Check the preview because ID3v1 has no encoding marker and players may interpret the bytes differently.
 
 ## Playback
@@ -184,6 +194,8 @@ Hover over a track in **Music library**, then hover over the list-plus icon and 
 
 Open **Playlists** to play a list, change track order with the arrows, rename the list or remove entries. Removing tracks or deleting a playlist leaves the audio files untouched. Audiator stores playlists locally in SQLite, separately for each selected library path.
 
+Choose **New smart playlist** to match all or any rules for artist, genre, release year, bitrate, date first indexed, or artwork. Add one artist per line to match a set of favourite artists. Choose track-path order or a random selection, and set an optional track limit. Audiator evaluates the rules against indexed tracks when opening a smart playlist. Edit the rules to change its membership, or use **Reshuffle** for a new random selection. Export the current results using the regular M3U controls.
+
 **Import M3U** reads UTF-8 M3U or M3U8 files with paths relative to the selected library root. Sync the library first to load all tracks. Review skipped entries before importing.
 
 **Download M3U** saves a UTF-8 playlist. Put the downloaded file at the root of the selected music folder so its relative paths resolve. For **M0 Pura** import, select the microSD card root as the library and use **M0 Pura M3U**. This writes UTF-8 paths such as `A:/SLIPKNOT/Album/Song.mp3`. Copy the download into `_explaylist_data` at the card root and run **Import Playlist** on the player. Hardware verification is pending.
@@ -193,6 +205,12 @@ Open **Playlists** to play a list, change track order with the arrows, rename th
 Open a writable folder and hover over its name in the tree. Click **⊞ Organize by album** to preview all supported tracks directly in that folder, regardless of search filters or checkbox selection. Save any album edits first. Uncheck albums you want to leave alone and confirm the move.
 
 Audiator creates or reuses album subfolders, combining capitalization variants and replacing filesystem-reserved characters with hyphens. Tracks without an album tag, conflicting filenames and tracks already in subfolders stay in place. Moving files changes their paths, so external playlists may need updating. Sync the folder first if you changed files in Finder.
+
+### Rename with templates
+
+Check tracks in **Music library** and choose **Organize files and folders**. **Move and rename files** uses folder and filename templates such as `{Artist}/{Year} - {Album}` and `{TrackNumber} - {Title}.{Extension}`. Folder paths start at the library root. `{Filename}` inserts the original name without its extension. Keep `.{Extension}` at the end of the filename template.
+
+For **Rename album folders**, check every audio track in each flat album folder. Enter a new folder name template such as `{Year} - {Album}`. Artwork and other files in the folder move with it. Folders with nested folders or links stay in place. Choose **Preview paths** and confirm the changes you want. Audiator skips conflicts and updates local playlist references. External M3U exports may need to be regenerated.
 
 ## Find and convert non-MP3 files
 

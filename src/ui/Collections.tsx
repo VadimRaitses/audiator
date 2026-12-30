@@ -3,6 +3,7 @@ import type {CollectionInfo,CollectionResult,CollectionTrack,Playlist,PlaylistAc
 import {api} from './api'
 import {compareCollections,foldText,missingGroups,type Difference} from './compareCollections'
 import {download} from './Playlists'
+import {SmartPlaylistEditor} from './SmartPlaylistEditor'
 
 type Props={active:string,report:(message:string)=>void,onLists:(root:string,lists:Playlist[])=>void}
 const bytes=(n:number)=>n>=1e9?(n/1e9).toFixed(2)+' GB':(n/1e6).toFixed(1)+' MB'
@@ -128,6 +129,7 @@ function Browser({from,to,report,onLists,live,liveRoot}:{from:CollectionInfo,to?
   const [limit,more]=useState(100)
   const [mode,choose]=useState<Mode>(to?'Source only':'Source tracks')
   const [lists,setLists]=useState<Playlist[]>([])
+  const [ruleEditor,setRuleEditor]=useState<'create'|'edit'>()
   const [listId,pick]=useState('')
   const [drawer,show]=useState(false)
   const [busy,setBusy]=useState(false)
@@ -170,7 +172,8 @@ function Browser({from,to,report,onLists,live,liveRoot}:{from:CollectionInfo,to?
       const r=await api.collections({kind:'playlist',root,edit:action})
       setLists(r.lists || []);onLists(root,r.lists || []);pick(r.id || '')
       if (action.kind==='add' || action.kind==='create') select(new Set())
-    } catch(e){report((e as Error).message)} finally {setBusy(false)}
+      return true
+    } catch(e){report((e as Error).message);return false} finally {setBusy(false)}
   }
   async function exportList(){
     if (!list) return
@@ -178,7 +181,7 @@ function Browser({from,to,report,onLists,live,liveRoot}:{from:CollectionInfo,to?
     try {
       const r=await api.collections({kind:'verify',root,id:list.id})
       if (r.missing?.length) return report('Missing tracks. Remove or restore them before export.\n'+r.missing.join('\n'))
-      download(list)
+      download(r.lists?.[0] || list)
     } catch(e){report((e as Error).message)} finally {setBusy(false)}
   }
   function toggle(names:string[]) {
@@ -225,22 +228,25 @@ function Browser({from,to,report,onLists,live,liveRoot}:{from:CollectionInfo,to?
       {drawer && <div className="collection-lists">
         <strong>Source playlists</strong>
         <small>Stored locally for {root}</small>
-        <select aria-label="Playlist" value={listId} onChange={e=>pick(e.target.value)}><option value="">New playlist</option>
-          {lists.map(l=><option key={l.id} value={l.id}>{l.name} ({l.paths.length})</option>)}</select>
-        <button disabled={busy || !selection.size} onClick={()=>{
+        <select aria-label="Playlist" value={listId} onChange={e=>{setRuleEditor(undefined);pick(e.target.value)}}><option value="">New playlist</option>
+          {lists.map(l=><option key={l.id} value={l.id}>{l.name}{l.smart?' · Smart':''} ({l.paths.length})</option>)}</select>
+        {ruleEditor ? <SmartPlaylistEditor key={ruleEditor==='edit'?list?.id:'create'} list={ruleEditor==='edit'?list:undefined}
+          cancel={()=>setRuleEditor(undefined)} save={async action=>{if (await edit(action)) setRuleEditor(undefined)}}/> :
+        <button disabled={busy} onClick={()=>setRuleEditor(list?.smart?'edit':'create')}>{list?.smart?'Edit rules':'New smart playlist'}</button>}
+        {!list?.smart && <button disabled={busy || !selection.size} onClick={()=>{
           if (list) void edit({kind:'add',id:list.id,tracks:[...selection]})
           else {
             const name=prompt('Playlist name')?.trim()
             if (name) void edit({kind:'create',name,tracks:[...selection]})
           }
-        }}>{list?'Add':'Create with'} {selection.size} tracks</button>
+        }}>{list?'Add':'Create with'} {selection.size} tracks</button>}
         {list && <>
           <button disabled={busy || !from.online || !list.paths.length} onClick={exportList}>Verify and download M3U</button>
           {list.paths.map((name,i)=><div key={name}><span>{i+1}. {byName.get(name)?.title || name}</span>
             {!byName.has(name) && <small>Not indexed</small>}
-            <div>{([-1,1] as const).map(step=><button key={step} disabled={busy || i+step<0 || i+step>=list.paths.length}
+            {!list.smart && <div>{([-1,1] as const).map(step=><button key={step} disabled={busy || i+step<0 || i+step>=list.paths.length}
               onClick={()=>edit({kind:'move',id:list.id,path:name,step})}>{step===1?'↓':'↑'}</button>)}
-            <button disabled={busy} onClick={()=>edit({kind:'remove',id:list.id,path:name})}>Remove</button></div>
+            <button disabled={busy} onClick={()=>edit({kind:'remove',id:list.id,path:name})}>Remove</button></div>}
           </div>)}
         </>}
       </div>}

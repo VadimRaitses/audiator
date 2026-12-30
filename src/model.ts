@@ -1,3 +1,5 @@
+import type { SmartPlaylistDefinition } from './smart-playlist'
+
 export const fields = ['artist', 'album', 'genre'] as const
 export type Field = typeof fields[number]
 export type Patch = Partial<Record<Field | 'title' | 'year' | 'trackNumber', string>>
@@ -7,6 +9,9 @@ export type Track = Patch & {
   title?: string
   titleMissing?: boolean
   duration?: number
+  bitrate?: number
+  hasArtwork?: boolean
+  hasEmbeddedArtwork?: boolean
   legacy?: boolean
   repairHint?: 'padding'|'counter'
   genres?: string[]
@@ -60,9 +65,12 @@ export interface Playlist {
   id:string
   name:string
   paths:string[]
+  smart?:SmartPlaylistDefinition
 }
 export type PlaylistAction =
   | {kind:'create',name:string,tracks:string[]}
+  | {kind:'create-smart',name:string,smart:SmartPlaylistDefinition}
+  | {kind:'update-smart',id:string,smart:SmartPlaylistDefinition}
   | {kind:'rename',id:string,name:string}
   | {kind:'delete'|'open',id:string}
   | {kind:'add',id:string,tracks:string[]}
@@ -151,6 +159,7 @@ export interface DuplicateGroup {
 export interface DuplicateCopy {
   path:string
   audio?:string
+  stale?:boolean
   drive:string
   playlists:string[]
   linked:boolean
@@ -162,12 +171,16 @@ export interface DuplicateCopy {
   embedded?:boolean
 }
 export type DuplicateAction =
-  | {kind:'list'}
+  | {kind:'list',known?:number}
   | {kind:'inspect',key:string}
+  | {kind:'open-folder',key:string,copy:string}
   | {kind:'mark',key:string,intentional:boolean}
   | {kind:'preview',key:string,remove:string,keep:string}
   | {kind:'remove',token:string}
 export interface DuplicateResult {
+  opened?:boolean
+  updating?:boolean
+  notice?:string
   playlists?:string[]
   groups?:DuplicateGroup[]
   updated?:number

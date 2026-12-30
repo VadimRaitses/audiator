@@ -4,13 +4,14 @@ import path from 'node:path'
 import type { DuplicateAction, DuplicateCopy, DuplicateGroup, DuplicateResult, HealthRow } from '../model'
 import { active } from './library'
 import { savedReport, settings } from './health-store'
-import { flushHealth, queueHealth } from './health'
+import { flushHealth, latestHealth, queueHealth } from './health'
 import { view } from './catalog'
 import { libraryPath } from './platform'
 import { playlists, updatePlaylistPath } from './playlists'
 import { comparisonAudio, message, stamp, tracks, type Library } from './state'
 import { isReadOnly } from './volume'
 import { readMetadata } from './tag-file'
+import { openFolderPath } from './file-info'
 
 type Group = {key:string,rows:HealthRow[],stamps:string[]}
 let index:{session:string,updated:number,groups:Map<string,Group>,roots:string[]}|undefined
@@ -63,15 +64,20 @@ async function verified(group:Group,file:string) {
   return before
 }
 
-export async function duplicates(action:DuplicateAction):Promise<DuplicateResult> {
+export async function duplicates(action:DuplicateAction,openFolder=openFolderPath):Promise<DuplicateResult> {
   const current=active(), {db,session}=current
   const snapshot=groupsFor(current)
+  if (action.kind==='list' && snapshot && action.known===snapshot.updated) {
+    const {updating,notice}=latestHealth(snapshot.updated)
+    return {updating,notice,updated:snapshot.updated}
+  }
   db.exec('CREATE TABLE IF NOT EXISTS intentional_duplicates (key TEXT PRIMARY KEY)')
   const ignored=new Set(db.prepare('SELECT key FROM intentional_duplicates').all().map(row=>row.key))
   if (action.kind==='list') {
     const groups:DuplicateGroup[]=[]
     for (const {key,rows} of snapshot?.groups.values() || []) groups.push({key,rows,intentional:ignored.has(key)})
-    return {groups,updated:snapshot?.updated}
+    const {updating,notice}=latestHealth(snapshot?.updated)
+    return {groups,updated:snapshot?.updated,updating,notice}
   }
   const ticket=pending
   if (action.kind==='remove') {
@@ -81,6 +87,13 @@ export async function duplicates(action:DuplicateAction):Promise<DuplicateResult
   const key=action.kind==='remove' ? ticket!.key : action.key
   const group=snapshot?.groups.get(key)
   if (!snapshot || !group) throw Error('Group changed. Refresh duplicates.')
+  if (action.kind==='open-folder') {
+    const file=action.copy
+    if (typeof file!=='string' || !snapshot.roots.some(root=>relative(root,file)))
+      throw Error('Choose an indexed copy from this group.')
+    await verified(group,file)
+    return openFolder(path.dirname(file))
+  }
   if (action.kind==='mark') {
     if (action.intentional) db.prepare('INSERT OR IGNORE INTO intentional_duplicates VALUES (?)').run(key)
     else db.prepare('DELETE FROM intentional_duplicates WHERE key=?').run(key)
@@ -90,14 +103,22 @@ export async function duplicates(action:DuplicateAction):Promise<DuplicateResult
   if (action.kind==='inspect') {
     comparisonAudio.clear()
     const copies:DuplicateCopy[]=[]
-    for (const row of group.rows) {
+    const stale:string[]=[]
+    for (const [i,row] of group.rows.entries()) {
       const file=row.path
       const drive=snapshot.roots.find(root=>relative(root,file))
       if (!drive) throw Error('Invalid indexed location.')
       const copy:DuplicateCopy={path:file,drive,linked:false,readOnly:true,playlists:affected(current,file).flatMap(x=>x.lists)}
       copies.push(copy)
       try {
-        const before=await verified(group,file)
+        if (row.error) continue
+        const before=await stamp(file)
+        if (before.key!==group.stamps[i]) {
+          // Playback gets a fresh, read-only registration. Removal and folder
+          // actions still require the saved index to match the live file.
+          copy.stale=true
+          stale.push(file)
+        }
         copy.readOnly=await isReadOnly(file)
         copy.linked=!!db.prepare('SELECT linked FROM health_members WHERE root=? AND file=?').get(current.root,file)?.linked
         const tags=await readMetadata(file,false).catch(()=>undefined)
@@ -112,7 +133,9 @@ export async function duplicates(action:DuplicateAction):Promise<DuplicateResult
         comparisonAudio.set(copy.audio,{file,before})
       } catch { /* Keep disconnected copies visible without granting playback access. */ }
     }
-    return {copies}
+    if (stale.length) queueHealth(current,{files:stale})
+    const {updating,notice}=latestHealth(snapshot.updated)
+    return {copies,updating,notice}
   }
   if (action.kind!=='preview' && action.kind!=='remove') throw Error('Unknown duplicate action.')
   const {remove,keep}=action.kind==='preview' ? action : ticket!

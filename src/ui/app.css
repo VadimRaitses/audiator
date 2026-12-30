@@ -146,6 +146,19 @@ footer input.modified,footer select.modified{outline:3px solid #c1f576}
 .volume-path,.editor-note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .workspace:not([hidden]){display:flex;flex-direction:column;gap:10px}
 .workspace>small{margin:0}
+.library-view-switch,.track-import-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.library-view-switch button,.track-import button{padding:6px 10px;font-size:13px}
+.library-view-switch button[aria-pressed=false]{background:var(--surface);color:var(--text);box-shadow:inset 0 0 0 1px var(--border)}
+.track-import{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 10px;border:1px dashed var(--border);border-radius:9px;background:var(--surface);font-size:13px}
+.track-import[data-over]{background:var(--selection);border-color:var(--check)}
+.track-import-actions{margin-left:auto}
+.album-artwork-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr));gap:12px;list-style:none;margin:0;padding:12px}
+.album-artwork-card{display:grid;gap:6px;width:100%;height:100%;align-content:start;text-align:left;overflow-wrap:anywhere;background:var(--surface);color:var(--text);border:1px solid var(--border);padding:8px}
+.album-artwork-card:hover{border-color:var(--check);background:var(--selection)}
+.album-artwork-card small{margin:0;font-weight:400}
+.album-artwork-image{width:100%;aspect-ratio:1;display:grid;place-items:center;position:relative;overflow:hidden;border-radius:5px;background:var(--raised);color:var(--muted);font-size:28px}
+.album-artwork-image img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.album-artwork-empty{margin:16px}
 .shell{display:flex;flex-direction:column;gap:12px}
 .now-playing,.timeline{min-width:0}
 @media(min-width:760px) and (min-height:480px){
@@ -255,7 +268,13 @@ tr:hover .row-actions,tr:focus-within .row-actions{opacity:1;pointer-events:auto
 }
 .selection-tools,.new-list,.playlist-tools{display:flex;align-items:center;gap:6px}
 .new-list input{flex:1;min-width:0;width:0}
-.playlists aside .new-list{margin:12px 0}
+.playlist-sidebar{display:grid;align-content:start;gap:12px;min-width:0}
+.playlist-sidebar-actions{display:grid;gap:6px}
+.playlist-sidebar .new-list{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.playlist-sidebar .new-list input{width:100%;padding:8px;font-size:13px}
+.playlist-sidebar .list-choices{padding-top:8px;border-top:1px solid var(--divider)}
+.playlist-secondary{background:var(--surface);color:var(--text);box-shadow:inset 0 0 0 1px var(--border)}
+.playlist-secondary:enabled:hover{background:var(--raised)}
 .list-choices{display:flex;flex-direction:column;gap:3px;overflow:auto;min-height:0}
 .list-choices button{display:flex;justify-content:space-between;gap:8px;text-align:left;color:var(--text);background:transparent}
 .list-choices button:hover,.list-choices button[aria-current=true]{background:var(--highlight)}
@@ -265,6 +284,18 @@ tr:hover .row-actions,tr:focus-within .row-actions{opacity:1;pointer-events:auto
 .list-choices span:last-child{flex:none;color:var(--muted)}
 .playlist-tools{position:sticky;top:0;background:var(--surface);padding:12px;flex-wrap:wrap}
 .playlist-tools strong{flex:1}
+.smart-playlist-editor{display:grid;gap:16px;min-width:0;padding:clamp(12px,2vw,20px)}
+.smart-playlist-settings,.smart-playlist-rule-fields{display:grid;gap:10px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
+.smart-playlist-editor label{display:grid;gap:5px;min-width:0;font-size:13px;color:var(--muted);font-weight:600}
+.smart-playlist-editor :is(input,select,textarea){width:100%;min-width:0;max-width:none;color:var(--text);font-size:14px;font-weight:400;padding:8px 10px}
+.smart-playlist-editor textarea{border:1px solid var(--border);border-radius:9px;background:var(--surface);font-family:inherit;resize:vertical}
+.smart-playlist-rules{display:grid;gap:10px;min-width:0}
+.smart-playlist-rule{min-width:0;padding:10px 12px 12px;border:1px solid var(--border);border-radius:10px}
+.smart-playlist-rule legend{padding:0 5px;font-size:13px;font-weight:600}
+.smart-playlist-rule .remove-smart-rule{align-self:end;justify-self:start}
+.smart-playlist-actions,.smart-playlist-actions>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.smart-playlist-actions{justify-content:space-between}
+.smart-playlist-actions button{padding:8px 12px;font-size:13px}
 .playlist-track{display:grid;grid-template-columns:32px minmax(0,1fr) repeat(3,auto);align-items:center;gap:6px;padding:10px;border-top:1px solid var(--divider)}
 .playlist-track small{display:block;color:var(--muted)}
 .playlists button,.playlist-picker button,.selection-tools button{padding:7px 9px;font-size:13px}
@@ -347,6 +378,9 @@ tr:hover .row-actions,tr:focus-within .row-actions{opacity:1;pointer-events:auto
 .dup-tools input,.dup-tools audio{flex:1;min-width:180px}
 .dup-tools audio{height:40px}
 .dup-tools button,.dup-tools input,.dup-tools select{font-size:14px;padding:8px 12px}
+.dup-folder-filter>span{overflow-wrap:anywhere}
+.dup-card .dup-review-folder{margin-top:6px;padding:5px 8px;font-size:13px;color:var(--text);background:var(--raised)}
+.dup-card .dup-review-folder:enabled:hover{background:var(--highlight)}
 .dup-work{display:grid;grid-template-columns:clamp(185px,21vw,300px) minmax(0,1fr);gap:16px;min-height:0;flex:1}
 .dup-list,.dup-cards{min-height:0;overflow:auto;overscroll-behavior:contain}
 .dup-list button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:var(--surface);color:var(--text);padding:9px;margin-bottom:3px}
@@ -398,6 +432,8 @@ tr:hover .row-actions,tr:focus-within .row-actions{opacity:1;pointer-events:auto
 @media (max-width:759px){.collection-pair{grid-template-columns:1fr}.collection-body{flex-direction:column}.collection-table{flex:auto;max-height:55vh}}
 
 .cleanup{display:grid;grid-template-columns:clamp(220px,24vw,360px) minmax(0,1fr);gap:14px;flex:1;min-height:0}
+.cleanup>.player{grid-column:1/-1}
+@media(min-width:760px) and (min-height:480px){.cleanup{grid-template-rows:auto minmax(0,1fr)}}
 .cleanup-side,.cleanup-detail{display:flex;flex-direction:column;min-height:0;min-width:0;gap:10px}
 .cleanup-side{padding:14px;border-radius:12px;background:var(--surface)}
 .cleanup-side label{font-size:13px}

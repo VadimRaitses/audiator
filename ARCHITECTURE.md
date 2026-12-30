@@ -17,12 +17,12 @@ Audiator runs a React interface and a local Node.js server on macOS. Run `make s
 | Persistence | `src/server/catalog.ts` owns the SQLite schema and catalog updates. `state.ts` tracks registered files and their identity in memory. |
 | Editing | `TagEditor.tsx` and `metadata.ts` prepare changes. Server modules `save.ts` and `tag-file.ts` coordinate writes using `tags.ts`, `id3v1.ts` and `mpeg.ts`. Native FLAC comment edits use `flac.ts`. |
 | Playback | `Player.tsx` and `queue.ts` control playback order. `src/server/audio.ts` streams registered audio. `src/formats.ts` maps file types. `src/server/media.ts` provides metadata and FFmpeg fallback playback. |
-| Playlists | `Playlists.tsx` handles the picker, editor and M3U download. `import-playlist.ts` resolves loaded tracks for import. `src/server/playlists.ts` stores ordered paths and resolves them for playback. |
-| File operations | Server modules `organize.ts`, `delete-track.ts` and `convert.ts` handle moves, deletion and FFmpeg conversion. `volume.ts` checks mount status. |
+| Playlists | `Playlists.tsx` handles the picker, editor and M3U download. `import-playlist.ts` resolves loaded tracks for M3U import. `playlists.ts` resolves manual and smart playlists for playback. `smart-playlists.ts` matches rules against the catalog and Collections indexes. |
+| File operations | `organize.ts` groups tracks by album. `organization.ts` previews and applies naming templates, then reconciles local playlist references and the library. `import-tracks.ts` stages drag-and-drop audio uploads and publishes them without overwriting existing paths. `delete-track.ts` and `convert.ts` handle deletion and conversion. |
 
 ## Artwork and health
 
-- `ArtworkDialog.tsx` prepares JPEG previews in the UI. `artwork.ts` resolves the destination from a registered track. `cover-search.ts` limits cover requests to MusicBrainz results and archive hosts.
+- `ArtworkDialog.tsx` prepares JPEG previews in the UI. `AlbumArtworkGrid.tsx` groups loaded tracks and requests covers through their registered IDs. `artwork.ts` resolves folder and embedded images. `cover-search.ts` limits cover requests to MusicBrainz results and archive hosts.
 - `HealthDialog.tsx` polls the cancellable job in `health.ts`. It traverses roots separately from the active folder tree. `health-watch.ts` coalesces external changes and checks for reconnects. Audiator writes enqueue scoped updates through `queueHealth` and `tagsChanged`. `health-store.ts` publishes the report and membership together in `health_reports` and `health_members`. The SQLite `health_cache` table stores per-file facts, hashes and sampled fingerprints. `fingerprint.ts` uses local FFmpeg audio spectra.
 - `MusicLink.tsx` builds user-initiated artist and album searches. Desktop shells send Google search links to the system browser.
 

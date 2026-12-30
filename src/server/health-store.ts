@@ -27,6 +27,17 @@ export function settings({db,root}:Library) {
   return {updated:Number(saved.updated),deep:!!saved.deep,volumes:JSON.parse(String(saved.volumes)) as HealthReport['volumes'],scanned:Number(saved.scanned)}
 }
 
+export function reusableHealthLocation(db:DatabaseSync,root:string,identity:string) {
+  const previous=db.prepare('SELECT root FROM health_locations WHERE identity=?').get(identity)
+  if (!previous) return
+  const old=String(previous.root)
+  if (old!==root) return old
+  // A new device ID at the same path may be a different disk. Reuse a
+  // same-path cache only when it belongs to one known volume UUID.
+  if (identity.startsWith('uuid:') &&
+      !db.prepare('SELECT 1 FROM health_locations WHERE root=? AND identity<>?').get(root,identity)) return old
+}
+
 export function savedReport(db:DatabaseSync,root?:string):HealthReport | undefined {
   const saved = root ? db.prepare('SELECT report FROM health_reports WHERE root=?').get(root) :
     db.prepare('SELECT report FROM health_reports ORDER BY updated DESC LIMIT 1').get()

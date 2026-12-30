@@ -2,6 +2,7 @@ import { queueHealth, tagsChanged, watchHealth } from './health'
 import { initHealth } from './health-store'
 import { mediaTags } from './media'
 import { playlistAudio } from './playlists'
+import { coverName } from './artwork'
 import { audioMime, convertible } from '../formats'
 import { legacyText } from './id3v1'
 import { isReadOnly } from './volume'
@@ -11,7 +12,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { readMetadata, repairCandidate, updateTag } from './tag-file'
 import { comparisonAudio, directPath, backupRoot, stamp, tracks, message, type Library } from './state'
-import { cacheUpdates, cacheTrack, loadFolders, storeFolder, storeBranch, view } from './catalog'
+import { cacheUpdates, cacheTrack, loadFolders, storeFolder, storeBranch, storeDirectories, view } from './catalog'
 import { DatabaseSync } from 'node:sqlite'
 import type { Track } from '../model'
 
@@ -83,6 +84,7 @@ async function readDirectory(root:string, relative:string, next:typeof tracks, e
   if (!await directPath(dir)) throw Error('Folder changed. Choose the drive again.')
   const entries = (await fs.readdir(dir,{withFileTypes:true})).filter(e=>
     !e.name.startsWith('.') && path.join(dir,e.name)!==backupRoot)
+  const folderArt = !!coverName(entries.filter(entry=>entry.isFile()).map(entry=>entry.name))
   const children = new Set(entries.filter(e=>e.isDirectory()).map(e=>path.posix.join(relative,e.name)))
   const names = entries.filter(e=>e.isFile() && audioMime(e.name)).map(e=>path.posix.join(relative,e.name))
   for (const name of names) {
@@ -93,17 +95,18 @@ async function readDirectory(root:string, relative:string, next:typeof tracks, e
     try {
       const before = await stamp(file)
       const previous = existing?.get(name)
-      if (previous?.id && tracks.get(previous.id)?.before.key === before.key) {
-        rows.push(previous)
+      if (previous?.id && previous.hasEmbeddedArtwork!==undefined && tracks.get(previous.id)?.before.key === before.key) {
+        const hasArtwork = folderArt || previous.hasEmbeddedArtwork
+        rows.push(previous.hasArtwork===hasArtwork ? previous : {...previous,hasArtwork})
         continue
       }
       if (!/\.mp3$/i.test(name)) {
         const tags = await mediaTags(file)
         next.set(id,{file,name,before,legacy:false,untagged:false,footerTitle:false})
-        rows.push({id,name,...tags,title:tags.title || path.basename(name),titleMissing:!tags.title})
+        rows.push({id,name,...tags,hasArtwork:folderArt || tags.hasEmbeddedArtwork,title:tags.title || path.basename(name),titleMissing:!tags.title})
         continue
       }
-      const { common: c, format, native } = await readMetadata(file)
+      const { common: c, format, native } = await readMetadata(file,false)
       if (format.container !== 'MPEG') throw Error('Unsupported audio')
       const untagged = format.tagTypes?.length === 0
       const legacy = untagged || (format.tagTypes?.length === 1 && format.tagTypes[0] === 'ID3v1')
@@ -121,7 +124,9 @@ async function readDirectory(root:string, relative:string, next:typeof tracks, e
           tags.some(tag=>['TIT2','TT2','TITLE'].includes(tag.id.toUpperCase())))
       next.set(id, { file, name, before, legacy, untagged, footerTitle })
       const repairHint=legacy ? undefined : await repairCandidate(file,true).catch(()=>undefined)
-      rows.push({ id,name,legacy,repairHint,duration:format.duration,title:c.title || path.basename(name),titleMissing:!c.title,artist:c.artist,album:c.album,
+      const hasEmbeddedArtwork = !!c.picture?.length
+      rows.push({ id,name,legacy,repairHint,duration:format.duration,bitrate:format.bitrate,hasEmbeddedArtwork,hasArtwork:folderArt || hasEmbeddedArtwork,
+        title:c.title || path.basename(name),titleMissing:!c.title,artist:c.artist,album:c.album,
         year:c.year?.toString(),trackNumber:c.trackNumber?.toString(),genres:c.genres,genre:c.genres?.join(', ') })
     } catch (e) { rows.push({name,error:message(e)}) }
   }
@@ -196,6 +201,47 @@ export async function syncFolder(relative:string) {
   for (const [id,track] of next) tracks.set(id,track)
   library = updated
   queueHealth(updated,{branch:path.join(root,relative)})
+  return view(updated)
+}
+
+// Refresh changed directories without walking their unaffected descendants.
+export async function refreshLibraryDirectories(relatives:string[]) {
+  const current = active()
+  const {root} = current
+  if (!Array.isArray(relatives)) throw Error('Invalid folders')
+  const pending = new Set<string>()
+  for (const relative of relatives) {
+    if (typeof relative!=='string' || path.isAbsolute(relative) || relative.includes('\\') ||
+        (relative && relative.split('/').some(part=>!part || part==='..' || part==='.')))
+      throw Error('Invalid folder')
+    pending.add(relative)
+    for (let dir=path.posix.dirname(relative); dir!=='.' && !current.folders.has(dir); dir=path.posix.dirname(dir))
+      pending.add(dir)
+  }
+  if (!pending.size) return view(current)
+
+  const folders = new Map(current.folders)
+  const loaded = new Set(current.loaded)
+  const other = new Map(current.other)
+  const existing = new Map(current.rows.map(row=>[row.name,row]))
+  const next:typeof tracks = new Map()
+  const refreshed = new Map<string,Track[]>()
+  for (const relative of pending) {
+    const {children,rows,other:counts} = await readDirectory(root,relative,next,existing)
+    if (relative && !folders.has(relative)) folders.set(relative,false)
+    for (const child of children) if (!folders.has(child)) folders.set(child,false)
+    loaded.add(relative)
+    other.set(relative,counts)
+    refreshed.set(relative,rows)
+  }
+  const remaining = current.rows.filter(row=>!pending.has(path.posix.dirname(row.name).replace(/^\.$/,'')))
+  const updated = {...current,folders,loaded,other,rows:remaining.concat(...refreshed.values())}
+  storeDirectories(updated,refreshed)
+  const keep = new Set(updated.rows.map(row=>row.id))
+  for (const id of tracks.keys()) if (!keep.has(id)) tracks.delete(id)
+  for (const [id,track] of next) tracks.set(id,track)
+  library = updated
+  for (const relative of pending) queueHealth(updated,{directory:path.join(root,relative)})
   return view(updated)
 }
 

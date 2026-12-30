@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { DuplicateGroup, DuplicateCopy, HealthRow, LibraryView } from '../model'
+import type { DuplicateGroup, DuplicateCopy, DuplicateResult, HealthRow, LibraryView } from '../model'
 import { api } from './api'
 
 const size=(n:number)=>(n/1e6).toFixed(2)+' MB'
@@ -42,6 +42,21 @@ interface Props {
 
 const normalize=(name:string)=>name.normalize().trim().replace(/\s+/g,' ')
 const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'})
+
+export function copyFolder(file:string) {
+  const windows=/^(?:[a-z]:[\\/]|\\\\)/i.test(file)
+  const separator=windows ? Math.max(file.lastIndexOf('/'),file.lastIndexOf('\\')) : file.lastIndexOf('/')
+  return file.slice(0,separator===0 || (windows && separator===2) ? separator+1 : Math.max(0,separator))
+}
+
+function inFolder(group:DuplicateGroup,folder:string) {
+  return group.rows.some(row=>copyFolder(row.path)===folder)
+}
+
+export function removalLocation(groups:DuplicateGroup[],folder:string,removed:string,kept:string) {
+  const surviving=groups.find(group=>(!folder || inFolder(group,folder)) && group.rows.some(row=>row.path===kept))
+  return {key:surviving?.key || '',folder:surviving ? folder : folder || copyFolder(removed)}
+}
 
 export function artistTree(groups:DuplicateGroup[]) {
   const artists=new Map<string,{id:string,name:string,tracks:DuplicateGroup[]}>()
@@ -92,8 +107,40 @@ export function DuplicateManager({session,health,changed,report,target}:Props) {
   const [busy,setBusy]=useState(true)
   const [filter,setFilter]=useState('Review')
   const [search,setSearch]=useState('')
+  const [folder,setFolder]=useState('')
   const [selected,select]=useState('')
+  const [keptPath,chooseKeep]=useState<string>()
   const [revision,reload]=useState(0)
+  const [inspection,reinspect]=useState(0)
+  const [rechecking,setRechecking]=useState(false)
+  const [notice,setNotice]=useState('')
+  const displayed=useRef<DuplicateGroup|undefined>(undefined)
+  const lastRemoval=useRef<{removed:string,kept:string}|undefined>(undefined)
+  const eligible=(group:DuplicateGroup)=>group.intentional===(filter==='Intentional') &&
+    (filter!=='Exact' || group.rows.some(row=>row.matches.includes('Identical bytes')))
+  function showStatus(result:DuplicateResult) {
+    setRechecking(!!result.updating)
+    setNotice(result.notice || '')
+  }
+  function receive(result:DuplicateResult) {
+    showStatus(result)
+    if (!result.groups) return
+    const current=displayed.current
+    if (lastRemoval.current) {
+      const {removed,kept}=lastRemoval.current
+      const next=removalLocation(result.groups.filter(eligible),folder,removed,kept)
+      setFolder(next.folder)
+      select(next.key)
+      lastRemoval.current=undefined
+    } else if (current && !result.groups.some(group=>group.key===current.key)) {
+      const paths=new Set(current.rows.map(row=>row.path))
+      const sameRecording=result.groups.find(group=>eligible(group) && (!folder || inFolder(group,folder)) &&
+        group.rows.some(row=>paths.has(row.path)))
+      if (sameRecording) select(sameRecording.key)
+    }
+    setGroups(result.groups)
+    setUpdated(result.updated)
+  }
   useEffect(()=>{
     let closed=false
     setBusy(true)
@@ -106,42 +153,91 @@ export function DuplicateManager({session,health,changed,report,target}:Props) {
           setFilter(match.intentional?'Intentional':'Review')
         }
       }
-      setGroups(result.groups || [])
-      setUpdated(result.updated)
+      receive(result)
+      reinspect(n=>n+1)
     }).catch(e=>{if (!closed) report(e.message)}).finally(()=>{if (!closed) setBusy(false)})
     return ()=>{closed=true}
   },[session,revision])
+  useEffect(()=>{
+    if (!rechecking || busy) return
+    let closed=false
+    let timer:ReturnType<typeof setTimeout>
+    async function check() {
+      try {
+        const result=await api.duplicates(session,{kind:'list',known:updated})
+        if (closed) return
+        receive(result)
+        if (result.updating && result.updated===updated) timer=setTimeout(check,1250)
+      } catch (error) {
+        if (!closed) { setRechecking(false); setNotice((error as Error).message) }
+      }
+    }
+    timer=setTimeout(check,1250)
+    return ()=>{closed=true;clearTimeout(timer)}
+  },[session,updated,rechecking,busy,filter,folder])
   const query=normalize(search).toLowerCase()
-  const visible=groups.filter(g=>g.intentional===(filter==='Intentional') &&
-    (filter!=='Exact' || g.rows.some(r=>r.matches.includes('Identical bytes'))) &&
+  const eligibleGroups=groups.filter(eligible)
+  const folderCounts=new Map<string,number>()
+  for (const group of eligibleGroups) {
+    for (const directory of new Set(group.rows.map(row=>copyFolder(row.path))))
+      folderCounts.set(directory,(folderCounts.get(directory) || 0)+1)
+  }
+  const visible=eligibleGroups.filter(g=>(!folder || inFolder(g,folder)) &&
     (!query || g.rows.some(r=>normalize([r.title,r.artist,r.album,r.path].join(' ')).toLowerCase().includes(query))))
   const branches=artistTree(visible)
   const group=visible.find(g=>g.key===selected) || branches[0]?.tracks[0]
-  return <div className="duplicates">
+  useEffect(()=>{displayed.current=group},[group])
+  function refreshAfterRemoval(removed:string,kept:string) {
+    lastRemoval.current={removed,kept}
+    reload(n=>n+1)
+  }
+  return <div className="duplicates" aria-busy={busy}>
     <div className="dup-tools">
       <strong>Duplicate Manager</strong>
-      <input type="search" placeholder="Search title, artist or path" aria-label="Search duplicates" value={search}
+      <input type="search" placeholder="Search title, artist or path" aria-label="Search duplicates" value={search} disabled={busy}
         onChange={e=>setSearch(e.target.value)}/>
-      <select aria-label="Duplicate filter" value={filter} onChange={e=>setFilter(e.target.value)}>
+      <select aria-label="Duplicate filter" value={filter} disabled={busy} onChange={e=>setFilter(e.target.value)}>
         <option>Review</option><option value="Exact">Includes exact matches</option><option>Intentional</option>
       </select>
       <small>{visible.length} groups{updated && ' · '+new Date(updated).toLocaleString()}</small>
       <button disabled={busy} onClick={()=>reload(n=>n+1)}>Refresh</button>
     </div>
-    {busy ? <p>Loading saved groups…</p> : !updated ? <div><p>Complete a Library health scan to compare recordings, including unopened folders.</p>
-      <button onClick={health}>Open Library health</button></div> : !group ? <p>No groups match this view.</p> :
+    {folder && <div className="dup-tools dup-folder-filter">
+      <span title={folder}>Reviewing folder <strong>{folder}</strong></span>
+      <button disabled={busy} onClick={()=>setFolder('')}>Clear folder filter</button>
+    </div>}
+    {rechecking && <small role="status">Checking saved matches against the mounted files…</small>}
+    {notice && <small role="status">{notice}</small>}
+    {busy && !updated ? <p>Loading saved groups…</p> : !updated ? <div><p>Complete a Library health scan to compare recordings, including unopened folders.</p>
+      <button onClick={health}>Open Library health</button></div> : !group ? <p>{folder ? 'No duplicate groups match in this folder.' : 'No groups match this view.'}</p> :
     <div className="dup-work">
-      <ArtistList key={filter+':'+query} branches={branches} active={group.key} select={select}/>
-      <Comparison key={group.key} group={group} session={session} report={report} changed={changed}
-        refresh={()=>reload(n=>n+1)}/>
+      <ArtistList key={filter+':'+query} branches={branches} active={group.key} select={key=>{
+        if (!busy && key!==group.key) { chooseKeep(undefined); select(key) }
+      }}/>
+      <Comparison key={group.key+':'+inspection} group={group} session={session} report={report} changed={changed}
+        refreshing={busy} refresh={()=>reload(n=>n+1)} afterRemoval={refreshAfterRemoval}
+        folderCounts={folderCounts} status={showStatus} keptPath={keptPath} chooseKeep={chooseKeep}
+        reviewFolder={next=>{select(group.key);setFolder(next)}}/>
     </div>}
   </div>
 }
 
-function Comparison({group,session,report,changed,refresh}:Omit<Props,'health'> & {group:DuplicateGroup,refresh:()=>void}) {
+function Comparison({group,session,report,changed,refresh,refreshing,afterRemoval,folderCounts,reviewFolder,status,keptPath,chooseKeep}:
+Pick<Props,'session'|'report'|'changed'> & {
+  group:DuplicateGroup
+  refreshing:boolean
+  refresh:()=>void
+  afterRemoval:(removed:string,kept:string)=>void
+  folderCounts:Map<string,number>
+  reviewFolder:(folder:string)=>void
+  status:(result:DuplicateResult)=>void
+  keptPath?:string
+  chooseKeep:(path:string)=>void
+}) {
   const {rows,key,intentional}=group
   const [copies,setCopies]=useState<DuplicateCopy[]>([])
-  const [keep,setKeep]=useState<number>()
+  const retained=copies.findIndex(copy=>copy.path===keptPath && copy.audio)
+  const keep=retained<0 ? undefined : retained
   const [playing,setPlaying]=useState<number>()
   const [busy,setBusy]=useState(false)
   const [review,setReview]=useState<{index:number,token:string}>()
@@ -150,7 +246,9 @@ function Comparison({group,session,report,changed,refresh}:Omit<Props,'health'> 
   useEffect(()=>{
     let closed=false
     const player=audio.current
-    api.duplicates(session,{kind:'inspect',key}).then(r=>{if (!closed) setCopies(r.copies || [])})
+    api.duplicates(session,{kind:'inspect',key}).then(r=>{
+      if (!closed) { setCopies(r.copies || []); status(r) }
+    })
       .catch(e=>{if (!closed) report(e.message)})
     return ()=>{closed=true;player?.pause()}
   },[])
@@ -177,7 +275,9 @@ function Comparison({group,session,report,changed,refresh}:Omit<Props,'health'> 
       if (r.token) setReview({index:i,token:r.token})
     })
   }
-  function remove(token:string) {
+  function remove(token:string,index:number) {
+    if (keep===undefined) return
+    const removed=rows[index].path, kept=rows[keep].path
     setReview(undefined)
     void run(async()=>{
       audio.current?.removeAttribute('src')
@@ -185,13 +285,13 @@ function Comparison({group,session,report,changed,refresh}:Omit<Props,'health'> 
       const r=await api.duplicates(session,{kind:'remove',token})
       if (r.library) changed(r.library)
       if (r.warning) report(r.warning)
-      refresh()
+      afterRemoval(removed,kept)
     })
   }
   return <div className="dup-compare">
     <div className="dup-tools">
       <strong>Group {rows[0].group} · {rows.length} copies</strong>
-      <button disabled={busy} onClick={()=>run(async()=>{
+      <button disabled={busy || refreshing || !copies.length || copies.some(copy=>copy.stale)} onClick={()=>run(async()=>{
         await api.duplicates(session,{kind:'mark',key,intentional:!intentional})
         refresh()
       })}>{intentional?'Return to review':'Keep all as intentional'}</button>
@@ -215,11 +315,18 @@ function Comparison({group,session,report,changed,refresh}:Omit<Props,'health'> 
       {!copies.length && <p>Checking copies…</p>}
       {copies.map((c,i)=>{
         const r=rows[i]
+        const folder=copyFolder(c.path)
+        const matches=folderCounts.get(folder) || 0
         return <div key={c.path} className="dup-card" data-keep={keep===i}>
           <div className="dup-tools"><strong>Copy {i+1}</strong>
-            <button disabled={!c.audio || busy} onClick={()=>listen(i)}>▶ Listen</button></div>
+            <button disabled={!c.audio || busy || refreshing} onClick={()=>listen(i)}>▶ Listen</button>
+            <button disabled={!c.audio || c.stale || busy || refreshing} onClick={()=>void run(async()=>{
+              await api.duplicates(session,{kind:'open-folder',key,copy:c.path})
+            })}>Open folder</button></div>
           <b>{c.drive}</b><small>{c.path.slice(c.drive.length).replace(/^[/\\]/,'')}</small>
-          <small>{!c.audio?'Offline or changed':c.readOnly?'Read-only':null}</small>
+          {matches>1 && <button className="dup-review-folder" disabled={busy || refreshing} onClick={()=>reviewFolder(folder)}>
+            Review {matches} groups in this folder</button>}
+          <small>{!c.audio?'Copy unavailable':c.stale?'Index needs rechecking before removal':c.readOnly?'Read-only':null}</small>
           <strong>{format(r)} · {r.lossless?'Lossless':rate(r)} · {size(r.bytes)}</strong>
           <small>{[r.duration && Math.round(r.duration)+' s',c.sampleRate && c.sampleRate+' Hz',c.bits && c.bits+' bit'].filter(Boolean).join(' · ')}</small>
           <small>Matched by {r.matches.join(' · ')}</small>
@@ -229,8 +336,9 @@ function Comparison({group,session,report,changed,refresh}:Omit<Props,'health'> 
             {lossWarnings(r,rows[keep],c,copies[keep]).map(w=><small key={w}>{w}</small>)}
           </div>}
           {!intentional && <div className="dup-tools">
-            <button disabled={busy || !c.audio} aria-pressed={keep===i} onClick={()=>setKeep(i)}>{keep===i?'✓ Keeping':'Keep'}</button>
-            {keep!==undefined && keep!==i && <button disabled={busy || !c.audio || c.readOnly} onClick={()=>preview(i)}>Review removal</button>}
+            <button disabled={busy || refreshing || !c.audio} aria-pressed={keep===i} onClick={()=>chooseKeep(c.path)}>{keep===i?'✓ Keeping':'Keep'}</button>
+            {keep!==undefined && keep!==i && <button disabled={busy || refreshing || !c.audio || c.stale || copies[keep].stale || c.readOnly}
+              onClick={()=>preview(i)}>Review removal</button>}
           </div>}
         </div>
       })}
@@ -246,7 +354,7 @@ function Comparison({group,session,report,changed,refresh}:Omit<Props,'health'> 
       <small>Matches can be different recordings. Only the displayed fields are compared. Exported playlists are unchanged.</small>
       <strong>No backup or undo. Tags are not transferred.</strong>
       <div className="dup-tools"><button autoFocus onClick={()=>setReview(undefined)}>Cancel</button>
-        <button className="delete-track" onClick={()=>remove(review.token)}>Delete permanently</button></div>
+        <button className="delete-track" onClick={()=>remove(review.token,review.index)}>Delete permanently</button></div>
     </dialog>}
   </div>
 }

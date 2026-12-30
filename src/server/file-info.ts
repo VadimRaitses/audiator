@@ -73,7 +73,12 @@ export async function folderPath(relative:string) {
 }
 
 export async function openFolder(relative:string) {
-  const {program,args} = folderCommand(process.platform,await folderPath(relative))
+  return openFolderPath(await folderPath(relative))
+}
+
+export async function openFolderPath(dir:string) {
+  if (!await directPath(dir) || !(await fs.lstat(dir)).isDirectory()) throw Error('Folder changed. Sync first.')
+  const {program,args} = folderCommand(process.platform,dir)
   if (process.platform==='win32') {
     // Explorer can return a nonzero exit code when an existing window handles the request.
     await new Promise<void>((resolve,reject)=>{

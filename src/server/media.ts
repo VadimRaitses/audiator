@@ -10,10 +10,10 @@ export const mediaInput = ['-v','error','-protocol_whitelist','file','-format_wh
 
 export async function mediaTags(file:string):Promise<Omit<Track,'name'>> {
   try {
-    const {common,format} = await parseFile(file,{skipCovers:true})
+    const {common,format} = await parseFile(file)
     if (!format.container || !format.codec) throw Error('Unrecognized audio')
     if (/\.flac$/i.test(file) && format.container!=='FLAC') throw Error('Expected native FLAC')
-    return {duration:format.duration,title:common.title,artist:common.artist,album:common.album,
+    return {duration:format.duration,bitrate:format.bitrate,hasEmbeddedArtwork:!!common.picture?.length,title:common.title,artist:common.artist,album:common.album,
       year:common.year?.toString(),trackNumber:common.trackNumber?.toString(),
       genres:common.genres,genre:common.genres?.join(', ')}
   } catch (error) {
@@ -24,7 +24,8 @@ export async function mediaTags(file:string):Promise<Omit<Track,'name'>> {
     const tags = Object.fromEntries(Object.entries(data.format?.tags ?? {}).map(([k,v])=>[k.toLowerCase(),String(v)]))
     const year = /^(\d{4})\b/.exec(tags.date ?? tags.year ?? '')?.[1]
     const track = Number((tags.track ?? tags.tracknumber)?.split('/')[0])
-    return {duration:Number(data.format?.duration) || undefined,title:tags.title,artist:tags.artist,album:tags.album,genre:tags.genre,
+    return {duration:Number(data.format?.duration) || undefined,
+      bitrate:Number(data.streams[0].bit_rate || data.format?.bit_rate) || undefined,title:tags.title,artist:tags.artist,album:tags.album,genre:tags.genre,
       year,trackNumber:Number.isSafeInteger(track) && track>0 ? String(track) : undefined,
       genres:tags.genre ? [tags.genre] : undefined}
   }

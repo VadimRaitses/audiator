@@ -5,7 +5,7 @@ const path = require('node:path')
 const {execFileSync} = require('node:child_process')
 const {scan,active,folder,syncFolder} = require('../src/server/library')
 const {scanHealth,flushHealth,latestHealth,queueHealth} = require('../src/server/health')
-const {offlineReport} = require('../src/server/health-store')
+const {offlineReport,reusableHealthLocation} = require('../src/server/health-store')
 const {save} = require('../src/server/save')
 const {deleteTrack} = require('../src/server/delete-track')
 const {listOther,convertFile} = require('../src/server/convert')
@@ -234,6 +234,36 @@ test('renaming a library reuses fingerprints for unchanged files only',async t=>
   const lookup=active().db.prepare('SELECT fingerprint FROM health_cache WHERE file=?')
   assert.equal(lookup.get(path.join(renamed,'one.mp3')).fingerprint,'cached')
   assert.equal(lookup.get(path.join(renamed,'two.mp3')).fingerprint,null)
+})
+
+test('same-path remounts reuse cache only for a single known volume UUID',async t=>{
+  const {root,db}=setup(t)
+  await scan(root,db)
+  const catalog=active().db
+  const remember=catalog.prepare('INSERT INTO health_locations VALUES (?,?)')
+  remember.run('uuid:previous-drive',root)
+  assert.equal(reusableHealthLocation(catalog,root,'uuid:previous-drive'),root)
+  assert.equal(reusableHealthLocation(catalog,root,'uuid:unknown-drive'),undefined)
+  remember.run('uuid:another-drive',root)
+  assert.equal(reusableHealthLocation(catalog,root,'uuid:previous-drive'),undefined)
+  remember.run('folder:42,43',root+'/folder')
+  assert.equal(reusableHealthLocation(catalog,root+'/folder','folder:42,43'),undefined)
+})
+
+test('reconnect publishes verified matches without backfilling old acoustic fingerprints',async t=>{
+  const {root,db}=setup(t)
+  song(path.join(root,'one.mp3'))
+  song(path.join(root,'two.mp3'))
+  await scan(root,db)
+  const original=await baseline()
+  assert.ok(original.rows.every(row=>row.duration>0))
+  assert.equal(active().db.prepare('SELECT count(*) n FROM health_cache WHERE fingerprint IS NULL').get().n,2)
+  const status={phase:'',done:0,total:0}
+  const changes={reconnect:true,branches:new Set(),directories:new Set(),files:new Set()}
+  await scanHealth(active(),[root],true,status,new AbortController().signal,changes)
+  assert.equal(status.total,0)
+  assert.equal(status.report.rows.length,2)
+  assert.ok(status.report.updatedAt>original.updatedAt)
 })
 
 test('explicit cancellation prevents automatic recovery of a partial first scan',async t=>{

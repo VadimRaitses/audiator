@@ -68,7 +68,7 @@ export async function repairCandidate(path:string,preview=false) {
     if (header.toString('latin1',0,3)!=='ID3') return
     const length=tagLength(header)
     if (length+2>size || length>32*1024*1024) return
-    const gap=await verifyAudioBoundary(file,length,size)
+    const {gap}=await verifyAudioBoundary(file,length,size)
     if (!gap) return
     if (!preview) await joinedTag(file,length,gap)
     return 'padding' as const
@@ -105,21 +105,30 @@ function verifyPatch(common:ICommonMetadata, patch:Patch) {
   }
 }
 
-// Some older encoders left a second empty ID3 tag and zero padding before the audio.
+// An empty second tag may be absorbed as padding. A populated tag must stay separate.
 async function verifyAudioBoundary(file:FileHandle,length:number,size:number) {
   const sync=await readAt(file,length,2)
-  if (sync[0]===255 && (sync[1]&224)===224) return
+  if (sync[0]===255 && (sync[1]&224)===224) return {}
   const limit=64*1024
   const data=await readAt(file,length,Math.min(size-length,limit+3*1441))
   let offset=0
   if (data.toString('latin1',0,3)==='ID3') {
     offset=tagLength(data)
-    if (offset>limit || data.subarray(10,offset).some(byte=>byte!==0))
-      throw Error('Unexpected second ID3 tag. File unchanged.')
+    if (offset>limit) throw Error('Unexpected second ID3 tag. File unchanged.')
+    if (data.subarray(10,offset).some(byte=>byte!==0)) {
+      if (!frameRun(data,offset)) throw Error('Cannot locate MPEG audio after second ID3 tag. File unchanged.')
+      return {second:data.subarray(0,offset)}
+    }
   }
   while (offset<limit && data[offset]===0) offset++
   if (!frameRun(data,offset)) throw Error('Cannot locate MPEG audio. File unchanged.')
-  return data.subarray(0,offset)
+  return {gap:data.subarray(0,offset)}
+}
+
+async function verifyTag(updated:Buffer,patch:Patch) {
+  const {common} = await parseBuffer(decoderView(updated),{mimeType:'audio/mpeg'},{skipCovers:true, id3v23Separator:''})
+  verifyPatch(common,patch)
+  return common.genres
 }
 
 async function joinedTag(file:FileHandle,length:number,gap:Buffer) {
@@ -177,7 +186,7 @@ export async function updateTag(path:string, expected:string, patch:Patch, optio
     const header = await readAt(file,0,10)
     if (options.repair==='padding') {
       const length=tagLength(header)
-      const gap=await verifyAudioBoundary(file,length,stat.size)
+      const {gap}=await verifyAudioBoundary(file,length,stat.size)
       if (!gap) throw Error('Padding changed. Check the track again.')
       const {original,updated}=await joinedTag(file,length,gap)
       await commit(0,original,updated)
@@ -234,14 +243,26 @@ export async function updateTag(path:string, expected:string, patch:Patch, optio
     }
     const length = tagLength(header)
     if (length > 32*1024*1024 || length+2 > stat.size) throw Error('Invalid or oversized ID3 tag')
-    await verifyAudioBoundary(file,length,stat.size)
+    const {second}=await verifyAudioBoundary(file,length,stat.size)
     const original = Buffer.concat([header,await readAt(file,10,length-10)])
+    if (second && (header[3]!==3 || second[3]!==4 || emptyHeliumCounter(original) ||
+        length+second.length>32*1024*1024))
+      throw Error('Unexpected second ID3 tag. File unchanged.')
     const updated = edit(original,patch)
-    const {common} = await parseBuffer(decoderView(updated),{mimeType:'audio/mpeg'},{skipCovers:true, id3v23Separator:''})
-    verifyPatch(common,patch)
+    const primaryGenres = await verifyTag(updated,patch)
+    if (second) {
+      // Readers can prefer either tag. Verify each one and the combined view
+      // before committing both in one write with a single recovery buffer.
+      const next = edit(second,patch)
+      await verifyTag(next,patch)
+      const combined = Buffer.concat([updated,next])
+      const effective = await verifyTag(combined,patch)
+      await commit(0,Buffer.concat([original,second]),combined)
+      return effective
+    }
 
     await commit(0,original,updated)
-    return common.genres
+    return primaryGenres
   } finally {
     await file.close()
   }

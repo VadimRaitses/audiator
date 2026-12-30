@@ -24,11 +24,21 @@ export async function chooseFolder() {
   return stdout.trimEnd()
 }
 
-export async function moveExclusive(source:string,target:string) {
+export async function moveExclusive(source:string,target:string,directory=false) {
   if (process.platform==='win32') {
-    // File.Move refuses to replace an existing destination, including on exFAT.
+    // File.Move and Directory.Move refuse to replace an existing destination, including on exFAT.
     await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',
-      "$ErrorActionPreference='Stop'; [IO.File]::Move($env:AUDIATOR_FROM,$env:AUDIATOR_TO)"],
+      "$ErrorActionPreference='Stop'; [IO."+(directory?'Directory':'File')+"]::Move($env:AUDIATOR_FROM,$env:AUDIATOR_TO)"],
       {windowsHide:true,env:{...process.env,AUDIATOR_FROM:source,AUDIATOR_TO:target}})
-  } else await run('/bin/mv',['-n',source,target])
+  } else if (process.platform==='darwin') {
+    // BSD mv treats an unexpectedly created target directory as a container.
+    // Foundation keeps the destination exact and refuses existing files and folders.
+    const script = `
+      ObjC.import('Foundation')
+      function run(paths) {
+        if (!$.NSFileManager.defaultManager.moveItemAtPathToPathError(paths[0],paths[1],null))
+          throw Error('Cannot move to this destination. Check permissions and existing files.')
+      }`
+    await run('/usr/bin/osascript',['-l','JavaScript','-e',script,source,target])
+  } else await run('/bin/mv',['-nT',source,target])
 }
