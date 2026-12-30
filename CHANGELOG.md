@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.0
+
 - Suggest genres from MusicBrainz in Tag cleanup by artist or album.
 
 - Export M0 Pura playlists with card-root paths and import them back into Audiator.
@@ -10,6 +12,34 @@
 
 - Compare mounted NAS folders and SD cards in Collections, including missing artists, albums, tracks, quality differences and original-size estimates.
 - Browse and search cached tracks offline, prepare playlists locally and check for missing files before M3U export.
+
+<!-- merged-pull-requests -->
+### Merged pull requests
+
+- Add Collections, offline playlists, tag cleanup and MusicBrainz genre search ([#6](https://github.com/VadimRaitses/audiator/pull/6))
+  ### Collections
+  - Compare music collections across NAS folders and SD cards.
+  - Identify missing artists, albums and tracks.
+  - Compare metadata, file paths and audio quality.
+  - Estimate original storage requirements.
+  - Browse and search indexed collections while offline.
+  
+  ### Tag cleanup
+  - Review missing or inconsistent artist, album and genre tags
+    across a folder tree.
+  - Preview metadata changes before saving.
+  - Apply selected changes to MP3 and FLAC files.
+  - Search MusicBrainz by artist or album for genre suggestions.
+  
+  ### Playlists
+  - Create and edit playlists using offline collections.
+  - Check for missing files before exporting playlists.
+  - Export M3U playlists with Shanling M0 Pura card-root paths.
+  - Import compatible playlists back into Audiator.
+  
+  ### Improvements
+  - Provide clearer error messages when an outdated Audiator
+    service does not support newly introduced features.
 
 ## 0.4.0
 
