@@ -91,19 +91,19 @@ export function Collections({active,report,onLists}:Props) {
         setProgress((await api.collections({kind:'index',root:info.root})).progress)
       })}>{info.updated?'Reindex':'Index'}</button>}
       <small>{info ? [info.online?'Connected':'Offline',info.count.toLocaleString()+' tracks',info.partial?'Partial index':'Indexed',
-        info.updated && new Date(info.updated).toLocaleString(),info.free!=null && bytes(info.free)+' free'].filter(Boolean).join(' · ') :
+        info.updated && new Date(info.updated).toLocaleString(),info.free!=null ? bytes(info.free)+' free' : 'Free space unknown'].filter(Boolean).join(' · ') :
         'Select a card or another collection to compare.'}</small>
     </div>
   }
   return <div className="collections">
-    <div className="dup-tools"><strong>Collections</strong>
+    <div className="dup-tools">
       <button disabled={busy} onClick={add}>Add folder or drive</button>
       <button disabled={busy} onClick={()=>reload(n=>n+1)}>Refresh</button>
       {running && <><small role="status">Indexing {progress.root} · {progress.done.toLocaleString()} tracks</small>
         <button onClick={()=>run(async()=>{await api.collections({kind:'cancel'})})}>Cancel</button></>}
       {progress?.warning && <small role="status">{progress.warning}</small>}
     </div>
-    {failure ? <p role="alert">{failure}</p> : !ready ? <p>Loading saved collections…</p> : !from ? <p>Add your mounted NAS music folder, then index it to browse offline.</p> :
+    {failure ? <p role="alert">{failure}</p> : !ready ? <p>Loading saved collections…</p> : !from ? <p>Add an accessible folder or mounted drive, then index it to browse offline.</p> :
     <><div className="collection-pair">
       {picker('Source',from)}
       <button disabled={!to} aria-label="Swap collections" title="Swap collections" onClick={()=>{setSource(target);setTarget(source)}}>⇄</button>
@@ -230,7 +230,7 @@ function Browser({from,to,report,onLists,live,liveRoot}:{from:CollectionInfo,to?
         <small>Stored locally for {root}</small>
         <select aria-label="Playlist" value={listId} onChange={e=>{setRuleEditor(undefined);pick(e.target.value)}}><option value="">New playlist</option>
           {lists.map(l=><option key={l.id} value={l.id}>{l.name}{l.smart?' · Smart':''} ({l.paths.length})</option>)}</select>
-        {ruleEditor ? <SmartPlaylistEditor key={ruleEditor==='edit'?list?.id:'create'} list={ruleEditor==='edit'?list:undefined}
+        {ruleEditor ? <SmartPlaylistEditor key={ruleEditor==='edit'?list?.id:'create'} root={root} list={ruleEditor==='edit'?list:undefined}
           cancel={()=>setRuleEditor(undefined)} save={async action=>{if (await edit(action)) setRuleEditor(undefined)}}/> :
         <button disabled={busy} onClick={()=>setRuleEditor(list?.smart?'edit':'create')}>{list?.smart?'Edit rules':'New smart playlist'}</button>}
         {!list?.smart && <button disabled={busy || !selection.size} onClick={()=>{

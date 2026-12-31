@@ -10,13 +10,13 @@ Audiator runs a React interface and a local Node.js server on macOS. Run `make s
 
 | Area | Entry points and responsibilities |
 | --- | --- |
-| Browser | `src/ui/main.tsx` mounts `App.tsx`. The app coordinates selection, dialogs and operations. `app.css` controls layout and themes. |
+| Browser | `src/ui/main.tsx` mounts `App.tsx`. The app coordinates selection, dialogs and operations. `AppShell.tsx` owns workspace navigation and layout. `SplitWorkspace.tsx` manages the library panels, and `TreePanel.tsx` shares list presentation and keyboard movement without changing the domain trees. |
 | API | `src/ui/api.ts` calls routes in `src/server/http.ts`. Shared request and result types live in `src/model.ts`. |
 | Collections | `src/server/collections.ts` reads saved health data or partial catalog entries, indexes mounted folders in a temporary SQLite table and publishes complete snapshots transactionally. `src/ui/Collections.tsx` handles browsing, offline playlist editing and storage estimates. `compareCollections.ts` pairs tracks in memory without filesystem writes. |
 | Browsing | `src/server/library.ts` discovers files and reconciles syncs. UI modules `browse.ts` and `session.ts` derive visible tracks and manage navigation and drafts. |
 | Persistence | `src/server/catalog.ts` owns the SQLite schema and catalog updates. `state.ts` tracks registered files and their identity in memory. |
 | Editing | `TagEditor.tsx` and `metadata.ts` prepare changes. Server modules `save.ts` and `tag-file.ts` coordinate writes using `tags.ts`, `id3v1.ts` and `mpeg.ts`. Native FLAC comment edits use `flac.ts`. |
-| Playback | `Player.tsx` and `queue.ts` control playback order. `src/server/audio.ts` streams registered audio. `src/formats.ts` maps file types. `src/server/media.ts` provides metadata and FFmpeg fallback playback. |
+| Playback | `Player.tsx` and `queue.ts` own the persistent main queue. `PlaybackBoundary.tsx` and `audition.ts` coordinate the main audio element and audition sources. `src/server/audio.ts` streams registered audio. `src/formats.ts` maps file types. `src/server/media.ts` provides metadata and FFmpeg fallback playback. |
 | Playlists | `Playlists.tsx` handles the picker, editor and M3U download. `import-playlist.ts` resolves loaded tracks for M3U import. `playlists.ts` resolves manual and smart playlists for playback. `smart-playlists.ts` matches rules against the catalog and Collections indexes. |
 | File operations | `organize.ts` groups tracks by album. `organization.ts` previews and applies naming templates, then reconciles local playlist references and the library. `import-tracks.ts` stages drag-and-drop audio uploads and publishes them without overwriting existing paths. `delete-track.ts` and `convert.ts` handle deletion and conversion. |
 
@@ -29,7 +29,7 @@ Audiator runs a React interface and a local Node.js server on macOS. Run `make s
   uses the regular range-capable audio stream.
 
 - `ArtworkDialog.tsx` prepares JPEG previews in the UI. `AlbumArtworkGrid.tsx` groups loaded tracks and requests covers through their registered IDs. `artwork.ts` resolves folder and embedded images. `cover-search.ts` limits cover requests to MusicBrainz results and archive hosts.
-- `HealthDialog.tsx` polls the cancellable job in `health.ts`. It traverses roots separately from the active folder tree. `health-watch.ts` coalesces external changes and checks for reconnects. Audiator writes enqueue scoped updates through `queueHealth` and `tagsChanged`. `health-store.ts` publishes the report and membership together in `health_reports` and `health_members`. The SQLite `health_cache` table stores per-file facts, hashes and sampled fingerprints. `fingerprint.ts` uses local FFmpeg audio spectra.
+- The Library health workspace in `HealthDialog.tsx` polls the cancellable job in `health.ts`. It traverses roots separately from the active folder tree. `health-watch.ts` coalesces external changes and checks for reconnects. Audiator writes enqueue scoped updates through `queueHealth` and `tagsChanged`. `health-store.ts` publishes the report and membership together in `health_reports` and `health_members`. The SQLite `health_cache` table stores per-file facts, hashes and sampled fingerprints. `fingerprint.ts` uses local FFmpeg audio spectra.
 - `MusicLink.tsx` builds user-initiated artist and album searches. Desktop shells send Google search links to the system browser.
 
 ## Data lifetime
@@ -37,6 +37,7 @@ Audiator runs a React interface and a local Node.js server on macOS. Run `make s
 - **On the drive** MP3 tags and physical paths are authoritative. Sync a common parent after external moves.
 - **In SQLite** the selected absolute root separates folder state, catalog entries, update markers and playlists. Development uses `audiator.sqlite` in the project root.
 - **In memory** the active session maps track IDs to files. A new library session invalidates previous registrations.
-- **In the browser** session storage restores selections and drafts on refresh. Theme preference persists separately.
+- **In the browser** session storage restores selections and drafts on refresh. Theme, table density and panel widths use port-independent localhost cookies.
+- **Appearance** uses the palette registry in `src/ui/theme-schemes.json`. `src/ui/theme.ts` validates schemes and maps the 32 roles to CSS properties. The build inlines `theme-startup.ts` before the stylesheet so the selected palette is applied before React mounts.
 
 For a save, follow the request from the editor through the API to the file writer. Successful file changes update SQLite in a batch. The UI reconciles per-track results and retains failures for review.

@@ -5,6 +5,9 @@ export { filenameTitle }
 import { fields, type Track } from '../model'
 
 interface Props {
+  play?:(track:Track)=>void
+  inspect?:(track:Track)=>void
+  empty?:string
   rows:Track[]
   ids:string[]
   select:(ids:string[])=>void
@@ -16,7 +19,7 @@ interface Props {
   addToPlaylist:(tracks:Track[],anchor:HTMLElement)=>void
 }
 
-export function TrackTable({rows,ids,select,readOnly,useTitle,remove,tryFix,showInfo,addToPlaylist}:Props) {
+export function TrackTable({rows,ids,select,readOnly,useTitle,remove,tryFix,showInfo,addToPlaylist,play,inspect,empty}:Props) {
   const selected = new Set(ids)
   const available = rows.flatMap(row=>row.id ? [row.id] : [])
   const all = available.length > 0 && available.every(id=>selected.has(id))
@@ -25,7 +28,7 @@ export function TrackTable({rows,ids,select,readOnly,useTitle,remove,tryFix,show
     else selected.add(id)
     select([...selected])
   }
-  return <section>
+  return <section aria-label="Loaded tracks" className="track-table">
     <table>
       <thead><tr>
         <th><input type="checkbox" aria-label="Select visible tracks" checked={all}
@@ -36,13 +39,19 @@ export function TrackTable({rows,ids,select,readOnly,useTitle,remove,tryFix,show
       <tbody>{rows.map(row=><tr key={row.name}>
         <td><input type="checkbox" aria-label={row.name} disabled={!row.id}
           checked={!!row.id && selected.has(row.id)} onChange={()=>row.id && toggle(row.id)}/></td>
-        <td>{row.repairHint && <button className="repair-hint" onClick={()=>tryFix(row)}
+        <td onDoubleClick={()=>{if (row.id) play?.(row)}}>{row.repairHint && <button className="repair-hint" onClick={()=>tryFix(row)}
           title={row.repairHint==='padding' ? 'Extra ID3 padding · Try fix' : 'Invalid play counter · Try fix'}
-          aria-label={'Review tag repair for '+row.name}>⚠ Fix</button>}{row.title || row.error}<small>{row.name}</small></td>
-        {fields.map(k=><td key={k}>{!row[k] ? '—' : k==='genre' ? row.genre :
+          aria-label={'Review tag repair for '+row.name}>⚠ Fix</button>}{inspect ? <button type="button" className="track-title" title={row.name}
+          onClick={()=>inspect(row)}>{row.title || row.error || filenameTitle(row.name)}</button> :
+          row.title || row.error}<small title={row.name}>{row.name}</small></td>
+        {fields.map(k=><td className="track-tag" key={k} title={row[k]}>{!row[k] ? '—' : k==='genre' ? row.genre :
           <MusicLink artist={row.artist} album={k==='album' ? row.album : undefined}/>}</td>)}
         <td className="actions-cell">
-          <div className="row-actions">
+          <details className="track-actions">
+            <summary aria-label={'Actions for '+row.name} title={'Actions for '+row.name}>⋯</summary>
+            <div className="row-actions">
+            {play && <button disabled={!row.id} title="Play track" aria-label={'Play '+row.name}
+              onClick={()=>play(row)}>▶</button>}
             <button title="File information" aria-label={'File information: '+row.name} aria-haspopup="dialog"
               onClick={()=>showInfo(row)}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -76,10 +85,11 @@ export function TrackTable({rows,ids,select,readOnly,useTitle,remove,tryFix,show
               </svg>
             </button>
             </>}
-          </div>
+            </div>
+          </details>
         </td>
       </tr>)}</tbody>
     </table>
-    {!rows.length && <p id="empty">Choose a folder to load tracks, or clear filters.</p>}
+    {!rows.length && <p id="empty">{empty || 'Choose a folder to load tracks, or clear filters.'}</p>}
   </section>
 }

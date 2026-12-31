@@ -99,13 +99,14 @@ async function readDirectory(root:string, relative:string, next:typeof tracks, e
       const previous = existing?.get(name)
       if (previous?.id && previous.hasEmbeddedArtwork!==undefined && tracks.get(previous.id)?.before.key === before.key) {
         const hasArtwork = folderArt || previous.hasEmbeddedArtwork
-        rows.push(previous.hasArtwork===hasArtwork ? previous : {...previous,hasArtwork})
+        rows.push(previous.hasArtwork===hasArtwork && previous.bytes===before.bytes ?
+          previous : {...previous,hasArtwork,bytes:before.bytes})
         continue
       }
       if (!/\.mp3$/i.test(name)) {
         const tags = await mediaTags(file)
         next.set(id,{file,name,before,legacy:false,untagged:false,footerTitle:false})
-        rows.push({id,name,...tags,hasArtwork:folderArt || tags.hasEmbeddedArtwork,title:tags.title || path.basename(name),titleMissing:!tags.title})
+        rows.push({id,name,...tags,bytes:before.bytes,hasArtwork:folderArt || tags.hasEmbeddedArtwork,title:tags.title || path.basename(name),titleMissing:!tags.title})
         continue
       }
       const { common: c, format, native } = await readMetadata(file,false)
@@ -127,7 +128,7 @@ async function readDirectory(root:string, relative:string, next:typeof tracks, e
       next.set(id, { file, name, before, legacy, untagged, footerTitle })
       const repairHint=legacy ? undefined : await repairCandidate(file,true).catch(()=>undefined)
       const hasEmbeddedArtwork = !!c.picture?.length
-      rows.push({ id,name,legacy,repairHint,duration:format.duration,bitrate:format.bitrate,hasEmbeddedArtwork,hasArtwork:folderArt || hasEmbeddedArtwork,
+      rows.push({ id,name,legacy,repairHint,duration:format.duration,bitrate:format.bitrate,bytes:before.bytes,hasEmbeddedArtwork,hasArtwork:folderArt || hasEmbeddedArtwork,
         title:c.title || path.basename(name),titleMissing:!c.title,artist:c.artist,album:c.album,
         year:c.year?.toString(),trackNumber:c.trackNumber?.toString(),genres:c.genres,genre:c.genres?.join(', ') })
     } catch (e) { rows.push({name,error:message(e)}) }

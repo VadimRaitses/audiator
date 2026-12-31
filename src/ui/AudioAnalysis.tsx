@@ -1,8 +1,12 @@
+import { useAudition } from './PlaybackBoundary'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
-import type { AnalysisDetail, AnalysisJob, AnalysisResponse, AnalysisTrack } from '../audio-analysis'
+import { hasLegacyMp3Tags } from '../audio-analysis'
+import type { LibraryView } from '../model'
+import type { AudioRecoveryResult, AnalysisDetail, AnalysisJob, AnalysisResponse, AnalysisTrack } from '../audio-analysis'
 import { api } from './api'
 import { buildTree, compare, type TreeNode } from './browse'
 import { FolderTree } from './FolderTree'
+import { TagMigration } from './TagMigration'
 
 const pageSize = 100
 const graphWidth = 1000
@@ -83,12 +87,14 @@ function WaveformPlayer({detail}:{detail:AnalysisDetail}) {
   const [playing,setPlaying] = useState(false)
   const [showLoudness,setShowLoudness] = useState(true)
   const [error,setError] = useState('')
+  const audition = useAudition()?.controller
   const waveform = detail.waveform
   const total = duration || waveform?.duration || 0
 
   useEffect(()=>{
     const media = audio.current
     return ()=>{
+      if (media) audition?.end(media)
       media?.pause()
       media?.removeAttribute('src')
       media?.load()
@@ -116,6 +122,7 @@ function WaveformPlayer({detail}:{detail:AnalysisDetail}) {
     else {
       setError('')
       if (media.error) media.load()
+      audition?.begin(media,'Waveform audition')
       void media.play().catch(error=>{
         if (error.name!=='AbortError' && media.isConnected)
           setError('Playback could not start. Check the drive connection.')
@@ -129,7 +136,7 @@ function WaveformPlayer({detail}:{detail:AnalysisDetail}) {
         const media = event.currentTarget
         if (Number.isFinite(media.duration)) setDuration(media.duration)
         if (seekAfterLoading.current!==undefined) {
-          media.currentTime = seekAfterLoading.current
+          media.currentTime = Number.isFinite(media.duration) ? Math.min(media.duration,seekAfterLoading.current) : 0
           seekAfterLoading.current = undefined
         }
       }}
@@ -195,11 +202,19 @@ function WaveformGraph({waveform,showLoudness,fraction,onPointerDown,onPointerMo
 
 const jobLabels = {running:'Analyzing audio',paused:'Scan paused',completed:'Scan complete',cancelled:'Scan cancelled'}
 
-export function AudioAnalysis({session}:{session:string}) {
+export function AudioAnalysis({session,changed,openHealth,visible=true}:{
+  session:string,changed:(library:LibraryView)=>void,openHealth:()=>void,visible?:boolean
+}) {
   const [tracks,setTracks] = useState<AnalysisTrack[]>()
   const [job,setJob] = useState<AnalysisJob>()
   const [detail,setDetail] = useState<AnalysisDetail>()
   const [selected,setSelected] = useState('')
+  const [issueFilter,setIssueFilter] = useState('all')
+  const [migrationPath,setMigrationPath] = useState('')
+  const [recovery,setRecovery] = useState<AudioRecoveryResult>()
+  const [recoveryBusy,setRecoveryBusy] = useState(false)
+  const [recoveryError,setRecoveryError] = useState('')
+  const recoveryDialog = useRef<HTMLDialogElement>(null)
   const [folders,setFolders] = useState<string[]>([])
   const [diskGenres,setDiskGenres] = useState<string[]>()
   const [inventory,setInventory] = useState<AnalysisResponse['inventory']>()
@@ -220,11 +235,13 @@ export function AudioAnalysis({session}:{session:string}) {
   const jobState = job?.state
   const checkpoint = jobState==='running' && !(detail?.path===selected && detail.waveform) ? job?.done : undefined
 
-  useEffect(()=>()=>{
-    void api.audioAnalysis(session,{kind:'idle'}).catch(()=>{})
-  },[session])
+  useEffect(()=>{
+    if (!visible) return
+    return ()=>{void api.audioAnalysis(session,{kind:'idle'}).catch(()=>{})}
+  },[session,visible])
 
   useEffect(()=>{
+    if (!visible) return
     let active = true
     let timer:ReturnType<typeof setTimeout>
     setInventory(undefined)
@@ -246,10 +263,10 @@ export function AudioAnalysis({session}:{session:string}) {
     }
     void poll(true)
     return ()=>{active = false;clearTimeout(timer)}
-  },[session,revision])
+  },[session,revision,visible])
 
   useEffect(()=>{
-    if (!selected) return
+    if (!visible || !selected) return
     let active = true
     setDetailError('')
     void api.audioAnalysis(session,{kind:'inspect',path:selected}).then(response=>{
@@ -259,10 +276,10 @@ export function AudioAnalysis({session}:{session:string}) {
       if (active) setDetailError(errorMessage(error))
     })
     return ()=>{active = false}
-  },[session,selected,revision,checkpoint])
+  },[session,selected,revision,checkpoint,visible])
 
   useEffect(()=>{
-    if (jobState && jobState!=='running') return
+    if (!visible || (jobState && jobState!=='running')) return
     let stopped = false
     let timer:ReturnType<typeof setTimeout>
     async function poll() {
@@ -287,7 +304,7 @@ export function AudioAnalysis({session}:{session:string}) {
     }
     void poll()
     return ()=>{stopped = true; clearTimeout(timer)}
-  },[session,jobState])
+  },[session,jobState,visible])
 
   const tree = useMemo(()=>{
     const root = buildTree((tracks ?? []).map(track=>({name:track.path})),folders.map(path=>[path,openFolders.has(path)]))
@@ -322,16 +339,21 @@ export function AudioAnalysis({session}:{session:string}) {
   },[regex,patterns,scoped])
 
   const literalPatterns = useMemo(()=>patterns.map(value=>value.toLocaleLowerCase()),[patterns])
-  const matching = useMemo(()=>{
+  const batchTracks = useMemo(()=>{
     if (!patterns.length) return scoped
     if (regex) return scoped.filter(track=>patternPaths?.has(track.path))
     return scoped.filter(track=>[track.artist,track.albumArtist,track.album,track.title,track.path].some(field=>
       field && literalPatterns.some(pattern=>field.toLocaleLowerCase().includes(pattern))))
   },[patterns,regex,scoped,patternPaths,literalPatterns])
+  const matching = useMemo(()=>batchTracks.filter(track=>issueFilter==='all' ||
+    (issueFilter==='audio' && !!track.issue) ||
+    (issueFilter==='legacy' && hasLegacyMp3Tags(track.tagVersions))),[batchTracks,issueFilter])
   const analyzed = matching.reduce((total,track)=>total+Number(track.cached),0)
   const current = detail?.path===selected ? detail : undefined
   const highlighted = tracks?.find(track=>track.path===selected)
-  const locked = busy || jobState==='running' || jobState==='paused'
+  const issue = current?.issue ?? highlighted?.issue
+  const legacyTag = hasLegacyMp3Tags(highlighted?.tagVersions)
+  const locked = busy || recoveryBusy || jobState==='running' || jobState==='paused'
   const matchingPatterns = regex && patterns.length>0 && patternPaths===undefined
   const inventoryPending = !inventoryError && (!inventory || inventory.state==='finding' || inventory.state==='reading')
   const inventoryUnavailable = !!inventoryError || inventory?.state==='offline' || inventory?.state==='error'
@@ -352,9 +374,26 @@ export function AudioAnalysis({session}:{session:string}) {
     finally {jobRequest.current++;setBusy(false)}
   }
 
+  useEffect(()=>{
+    if (recovery && !recoveryDialog.current?.open) recoveryDialog.current?.showModal()
+  },[recovery])
+
+  async function recoverAudio(confirm=false) {
+    const token = recovery?.preview?.token
+    if (confirm && !token) return
+    setRecoveryBusy(true)
+    setRecoveryError('')
+    try {
+      const response = await api.recoverAudio(session,confirm && token ? {kind:'apply',token} : {kind:'preview',path:selected})
+      setRecovery(response)
+      if (response.library) changed(response.library)
+      if (response.output) setRevision(value=>value+1)
+    } catch (error) {setRecoveryError(errorMessage(error))}
+    finally {setRecoveryBusy(false)}
+  }
+
   return <div className="analysis-workspace">
     <div className="analysis-top">
-      <h2>Audio Analysis</h2>
       <button type="button" className="analysis-secondary" onClick={()=>{
         setError('');setRevision(value=>value+1)
       }}>Refresh tracks</button>
@@ -363,13 +402,13 @@ export function AudioAnalysis({session}:{session:string}) {
       <div className="analysis-panel analysis-browser">
         <h3>What to scan</h3>
         <div className="analysis-scan-actions">
-          <button type="button" disabled={locked || waitingForBatch || inventoryUnavailable || !matching.length || matchingPatterns}
-            aria-describedby="analysis-batch-scope" onClick={()=>void command('scan',matching.map(track=>track.path))}>
+          <button type="button" disabled={locked || waitingForBatch || inventoryUnavailable || !batchTracks.length || matchingPatterns}
+            aria-describedby="analysis-batch-scope" onClick={()=>void command('scan',batchTracks.map(track=>track.path))}>
             {batchLabel}
           </button>
           <small id="analysis-batch-scope">
-            {folder || 'Selected drive'} · {matching.length} {filtered ? 'matching ' : ''}
-            {matching.length===1 ? 'track' : 'tracks'}{folder ? ' including subfolders' : ''}
+            {folder || 'Selected drive'} · {batchTracks.length} {filtered ? 'matching ' : ''}
+            {batchTracks.length===1 ? 'track' : 'tracks'}{folder ? ' including subfolders' : ''}
           </small>
         </div>
         {inventoryPending && <p className="analysis-inventory" role="status">
@@ -415,6 +454,11 @@ export function AudioAnalysis({session}:{session:string}) {
             </ul> : <small>{inventoryPending ? 'Genres appear as tags are read.' :
               inventoryUnavailable ? 'Refresh tracks to check this disk again.' : 'No tagged genres found.'}</small>}
           </details>
+          <label>File issues <select value={issueFilter} onChange={event=>setIssueFilter(event.target.value)}>
+            <option value="all">All tracks</option>
+            <option value="audio">Audio problems</option>
+            <option value="legacy">Legacy MP3 tags</option>
+          </select></label>
           <label className="analysis-band-filter">{regex ? 'One regex pattern per line' : 'One band name or search term per line'}
             <textarea rows={3} value={terms} onChange={event=>setTerms(event.target.value)} placeholder={regex ? '^Korn$' : 'Korn'}/>
           </label>
@@ -440,35 +484,80 @@ export function AudioAnalysis({session}:{session:string}) {
         {error && <p role="alert" className="analysis-error">{error}</p>}
       </div>
       <div className="analysis-main">
+        <div className="analysis-panel analysis-waveform">
+          <h3>Track waveform</h3>
+          {selected ? <>
+            {current ? <>
+              {!current.waveform && !issue && <p>Analyze this track to display its waveform and loudness.</p>}
+              {!issue && current.waveform?.warning && <p role="status">{current.waveform.warning}</p>}
+              {!current.audio && current.waveform && <p>Reconnect the drive to play this cached waveform.</p>}
+              <WaveformPlayer key={selected+':'+(current.audio ?? '')} detail={current}/>
+            </> : !detailError && <p role="status">Loading track…</p>}
+          </> : <p>Choose a track to play it or view its saved waveform.</p>}
+        </div>
         <div className="analysis-panel analysis-results">
           <h3>Matching tracks</h3>
           <p className="analysis-track-count" role="status">{matchingPatterns ? 'Matching patterns…' :
             `${matching.length} matching${inventoryPending ? ' so far' : ''} · ${analyzed} analyzed`}</p>
           {matching.length>0 && <ul className="analysis-track-list" aria-label="Matching tracks">
             {matching.slice(0,limit).map(track=><li key={track.path}>
-              <button type="button" aria-pressed={track.path===selected} onClick={()=>setSelected(track.path)}>
+              <button type="button" aria-pressed={track.path===selected} disabled={recoveryBusy} onClick={()=>{setSelected(track.path);setRecoveryError('')}}>
                 <span><strong>{track.title || track.path.split('/').at(-1)}</strong><small>{track.artist || track.path}</small></span>
-                <small>{track.cached ? 'Analyzed' : 'Needs analysis'}</small>
+                <small>{[
+                  track.issue?.kind==='failed' ? 'Decode failed' : track.issue?.kind==='warning' ? 'Decoded with errors' : undefined,
+                  hasLegacyMp3Tags(track.tagVersions) ? 'Legacy MP3 tags' : undefined
+                ].filter(Boolean).join(' · ') || (track.cached ? 'Analyzed' : 'Needs analysis')}</small>
               </button>
             </li>)}
           </ul>}
+          {!matching.length && !inventoryPending && issueFilter==='audio' &&
+            <p>{batchTracks.some(track=>track.cached) ? 'No audio problems were recorded for the analyzed tracks in this selection.' :
+              'Run a scan to check for audio problems in the selected tracks.'}</p>}
+          {!matching.length && !inventoryPending && issueFilter==='legacy' && <p>No legacy MP3 tags found in this selection.</p>}
           {matching.length>limit && <button type="button" className="analysis-secondary" onClick={()=>setLimit(value=>value+pageSize)}>Show more</button>}
         </div>
+      </div>
         <div className="analysis-panel analysis-inspector">
           <h3>{highlighted?.title || selected.split('/').at(-1) || 'Track waveform'}</h3>
           {selected ? <>
             <p className="analysis-path">{selected}</p>
             <button type="button" className="analysis-secondary" disabled={locked || inventoryUnavailable || !!highlighted?.cached}
               onClick={()=>void command('scan',[selected])}>Analyze track</button>
+            {legacyTag && <p>Legacy MP3 tag detected. <button type="button" className="analysis-secondary"
+              disabled={locked || inventoryUnavailable} onClick={()=>setMigrationPath(selected)}>Review tag migration</button></p>}
+            {issue && <p role="status">{issue.message}</p>}
+            {issue?.kind==='failed' && <p>Use an intact source copy if the audio cannot be decoded.</p>}
+            {issue?.kind==='warning' && /\.mp3$/i.test(selected) &&
+              <button type="button" className="analysis-secondary" disabled={locked || inventoryUnavailable}
+                onClick={()=>void recoverAudio()}>Recover MP3 copy</button>}
+            {recoveryError && !recovery && <p role="alert" className="analysis-error">{recoveryError}</p>}
             {detailError && <p role="alert" className="analysis-error">{detailError}</p>}
-            {current ? <>
-              {!current.waveform && <p>Analyze this track to display its waveform and loudness.</p>}
-              {!current.audio && current.waveform && <p>Reconnect the drive to play this cached waveform.</p>}
-              <WaveformPlayer key={selected+':'+(current.audio ?? '')} detail={current}/>
-            </> : !detailError && <p role="status">Loading track…</p>}
-          </> : <p>Choose a track to play it or view its saved waveform.</p>}
+          </> : <p>Choose a track to view its properties and diagnostics.</p>}
         </div>
-      </div>
     </div>
+    {migrationPath && <TagMigration session={session} initialPath={migrationPath} close={()=>{setMigrationPath('');setRevision(value=>value+1)}}
+      openHealth={()=>{setMigrationPath('');openHealth()}} changed={library=>{
+        changed(library)
+        setRevision(value=>value+1)
+      }}/>}
+    {recovery && <dialog ref={recoveryDialog} className="error-dialog album-dialog" aria-labelledby="recovery-title"
+      onCancel={event=>{event.preventDefault();if (!recoveryBusy) setRecovery(undefined)}}>
+      <h2 id="recovery-title">Recover MP3 copy</h2>
+      {recovery.preview && <>
+        <p>Audiator will re-encode the readable audio into a new 320 kbps MP3. The original file stays unchanged. Gaps may remain, and embedded artwork is omitted.</p>
+        <p><strong>Source</strong><br/>{recovery.preview.source}</p>
+        <p><strong>Destination</strong><br/>{recovery.preview.destination}</p>
+      </>}
+      {recovery.output && <p role="status">Created {recovery.output}</p>}
+      {recovery.warning && <p role="status">{recovery.warning}</p>}
+      {recoveryError && <p role="alert" className="analysis-error">{recoveryError}</p>}
+      {recoveryBusy && <p role="status">Recovering audio… Keep the drive connected.</p>}
+      <div className="delete-actions">
+        <button type="button" disabled={recoveryBusy} onClick={()=>setRecovery(undefined)}>
+          {recovery.output ? 'Close' : 'Cancel'}</button>
+        {recovery.preview && <button type="button" disabled={recoveryBusy} onClick={()=>void recoverAudio(true)}>
+          Create recovered copy</button>}
+      </div>
+    </dialog>}
   </div>
 }

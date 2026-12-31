@@ -1,3 +1,4 @@
+import { TreePanel, TreeRow } from './TreePanel'
 import { useEffect, useRef, useState } from 'react'
 import type { HealthIssue, HealthProgress, HealthReport, HealthRow, LibraryView } from '../model'
 import { MusicLink } from './MusicLink'
@@ -5,11 +6,11 @@ import { TagMigration } from './TagMigration'
 import { api } from './api'
 
 const checks:[HealthIssue,string,string][] = [
-  ['artist','Missing artist','#e45850'],['album','Missing album','#e45850'],
-  ['genre','Missing genre','#e5b22d'],['generic','Generic or missing titles','#e5b22d'],
-  ['encoding','Possible encoding problems','#e5b22d'],['duplicate','Potential duplicates','#eb8934'],
-  ['low','Low bitrate tracks','#eb8934'],['art','Missing album artwork','#568de5'],
-  ['space','Potential recoverable space','#39ae74'],['unreadable','Unreadable tracks','#e45850']
+  ['artist','Missing artist','var(--danger)'],['album','Missing album','var(--danger)'],
+  ['genre','Missing genre','var(--warning)'],['generic','Generic or missing titles','var(--warning)'],
+  ['encoding','Possible encoding problems','var(--warning)'],['duplicate','Potential duplicates','var(--warning)'],
+  ['low','Low bitrate tracks','var(--warning)'],['art','Missing album artwork','var(--info)'],
+  ['space','Potential recoverable space','var(--positive)'],['unreadable','Unreadable tracks','var(--danger)']
 ]
 function size(bytes:number) {
   if (bytes>=1e9) return (bytes/1e9).toFixed(1)+' GB'
@@ -17,9 +18,9 @@ function size(bytes:number) {
   return bytes ? Math.ceil(bytes/1000)+' KB' : '0 B'
 }
 
-function TrackResult({row,duplicates}:{row:HealthRow,duplicates?:(group:number)=>void}) {
+function TrackResult({row,duplicates,inspect}:{row:HealthRow,duplicates?:(group:number)=>void,inspect:()=>void}) {
   return <tr>
-    <td><strong>{row.title}</strong>
+    <td><button type="button" className="track-title" onClick={inspect}>{row.title || row.path}</button>
       <small><MusicLink artist={row.artist}/>{row.album && <> · <MusicLink artist={row.artist} album={row.album}/></>}</small>
       <small>{row.path}</small>{row.error && <small>{row.error}</small>}
     </td>
@@ -34,11 +35,13 @@ export function Results({report,duplicates}:{report:HealthReport,duplicates?:(gr
   const [filter,setFilter] = useState<HealthIssue | 'all'>(()=>
     report.rows.some(row=>row.group) ? 'duplicate' : 'all')
   const [limit,setLimit] = useState(100)
+  const [selected,select] = useState<string>()
   const groups = new Map<HealthIssue,HealthRow[]>(checks.map(([id])=>[id,[]]))
   for (const row of report.rows) for (const issue of row.issues) groups.get(issue)!.push(row)
   const rows = filter==='all' ? report.rows : groups.get(filter)!
   if (filter==='duplicate' || filter==='space') rows.sort((a,b)=>a.group!-b.group!)
-  const choose = (id:typeof filter)=>{setFilter(id);setLimit(100)}
+  const evidence = selected ? rows.find(row=>row.path===selected) : undefined
+  const choose = (id:typeof filter)=>{setFilter(id);setLimit(100);select(undefined)}
   return <>
     {report.volumes.map(v=><div className="health-volume" key={v.root}>
       <strong>{v.root}</strong>{v.total>0 && <><progress value={v.total-v.free} max={v.total || 1}/>
@@ -49,31 +52,42 @@ export function Results({report,duplicates}:{report:HealthReport,duplicates?:(gr
       <span>{report.albums.toLocaleString()} albums</span><span>{report.artists.toLocaleString()} artists</span>
       <strong>{report.score===null?'—':report.score+'%'} healthy</strong>
     </div>
-    <div className="health-results">
-      <div className="health-checks">
-        {checks.map(([id,label,color])=><button key={id} aria-pressed={filter===id} onClick={()=>choose(id)}>
-          <span style={{backgroundColor:color}}/>{label}
+    <div className="health-results" data-evidence={!!evidence}>
+      <TreePanel className="health-checks" aria-label="Health issues">
+        {checks.map(([id,label,color])=><TreeRow key={id}><button data-tree-choice="" aria-pressed={filter===id} onClick={()=>choose(id)}>
+          <span aria-hidden="true" style={{color}}>◆</span>{label}
           <strong>{id==='space' ? size(report.recoverable) : groups.get(id)!.length.toLocaleString()}</strong>
-        </button>)}
-      </div>
+        </button></TreeRow>)}
+      </TreePanel>
       <div className="health-list" key={filter}>
         <table><thead><tr><th>Track / File ({rows.length})</th><th>Quality</th><th>Review</th></tr></thead>
-          <tbody>{rows.slice(0,limit).map(row=><TrackResult key={row.path} row={row} duplicates={duplicates}/>)}</tbody>
+          <tbody>{rows.slice(0,limit).map(row=><TrackResult key={row.path} row={row} duplicates={duplicates} inspect={()=>select(row.path)}/>)}</tbody>
         </table>
         {!rows.length && <p>No tracks match this check.</p>}
         {limit<rows.length && <button onClick={()=>setLimit(limit+100)}>Show more</button>}
       </div>
+      {evidence && <aside className="health-evidence" aria-label="Track evidence">
+        <div className="inspector-heading"><strong>Track evidence</strong>
+          <button type="button" aria-label="Close track evidence" onClick={()=>select(undefined)}>×</button>
+        </div>
+        <strong>{evidence.title}</strong>
+        <small>{evidence.path}</small>
+        {evidence.error && <p role="alert">{evidence.error}</p>}
+        <ul>{evidence.issues.map(issue=><li key={issue}>{checks.find(([id])=>id===issue)?.[1] || issue}</li>)}</ul>
+        {evidence.matches.length>0 && <p>{evidence.matches.join(' · ')}</p>}
+        {evidence.recommendation && <p>{evidence.recommendation}</p>}
+        {evidence.group && duplicates && <button type="button" onClick={()=>duplicates(evidence.group!)}>Review duplicate group</button>}
+      </aside>}
     </div>
     <small>Healthy tracks have no flags. Low bitrate is below 192 kbps for lossy files. Space counts extra identical copies only. No files are deleted.</small>
     {!!report.warnings.length && <small role="alert">{report.warnings.join(' ')}</small>}
   </>
 }
 
-export function HealthDialog({session,root,report,setReport,close,duplicates,changed}:{
-  duplicates?:(group?:number)=>void,session:string,root:string,report?:HealthReport,setReport:(report:HealthReport)=>void,close:()=>void,
+export function HealthDialog({session,root,active=true,report,setReport,duplicates,changed}:{
+  duplicates?:(group?:number)=>void,session:string,root:string,active?:boolean,report?:HealthReport,setReport:(report:HealthReport)=>void,
   changed:(library:LibraryView)=>void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const [deep,setDeep] = useState(report?.acoustic ?? true)
   const [background,setBackground] = useState<Pick<HealthProgress,'phase'|'done'|'total'>>()
   const updating=!!background
@@ -84,10 +98,9 @@ export function HealthDialog({session,root,report,setReport,close,duplicates,cha
   const [error,setError] = useState('')
   const [migration,setMigration] = useState(false)
   const cancel = useRef(false)
-  useEffect(()=>{dialog.current?.showModal()},[])
   const scanning = !!status
   useEffect(()=>{
-    if (scanning) return
+    if (scanning || !active) return
     let disposed=false
     let timer:ReturnType<typeof setTimeout>
     let known = report?.updatedAt
@@ -112,7 +125,7 @@ export function HealthDialog({session,root,report,setReport,close,duplicates,cha
     }
     void refresh()
     return ()=>{disposed=true;clearTimeout(timer)}
-  },[session,scanning])
+  },[session,scanning,active])
   async function scan() {
     cancel.current = false
     setError('')
@@ -130,13 +143,11 @@ export function HealthDialog({session,root,report,setReport,close,duplicates,cha
     } catch (e) { setError(e instanceof Error ? e.message : 'Scan failed.') }
     finally { setStatus(undefined) }
   }
-  return <dialog ref={dialog} className="error-dialog health-dialog" aria-labelledby="health-heading"
-    onCancel={e=>{e.preventDefault(); if (status) cancel.current=true; else close()}}>
+  return <div className="health-workspace" aria-label="Health report">
     <div className="health-summary">
-      <h2 id="health-heading">Library health</h2>
       {duplicates && report?.scannedAt && !status && <button onClick={()=>duplicates()}>Review duplicates</button>}
       {session && report?.scannedAt && <button disabled={scanning || updating} onClick={()=>setMigration(true)}>Migrate MP3 tags</button>}
-      <button onClick={()=>{if (status) cancel.current=true; else close()}}>{status?'Cancel scan':'Close'}</button>
+      {status && <button onClick={()=>{cancel.current=true}}>Cancel scan</button>}
     </div>
     {report?.scannedAt && <small>Last full scan {new Date(report.scannedAt).toLocaleString()} · Updated {new Date(report.updatedAt!).toLocaleString()}
       </small>}
@@ -159,5 +170,5 @@ export function HealthDialog({session,root,report,setReport,close,duplicates,cha
         <p>Compare file contents and artist, title and duration. Acoustic matching uses FFmpeg to compare audio samples locally and can take longer on USB drives.</p>
         <small>Keep drives connected. Completing the first scan enables automatic health updates. Scanning never changes your music.</small></div>}
     {migration && <TagMigration session={session} changed={changed} close={()=>setMigration(false)}/>}
-  </dialog>
+  </div>
 }

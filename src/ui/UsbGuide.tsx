@@ -1,3 +1,4 @@
+import { TreePanel, TreeRow } from './TreePanel'
 import { useState } from 'react'
 
 function Command({text}:{text:string}) {
@@ -17,10 +18,29 @@ function Command({text}:{text:string}) {
   </div>
 }
 
-export function UsbGuide() {
+export function UsbGuide({root,readOnly,collections,library,playlists,knownRoots=[],reconnect}:{
+  root?:string,readOnly?:boolean,collections?:()=>void,library?:()=>void,playlists?:()=>void,
+  knownRoots?:string[],reconnect?:(root:string)=>void
+}) {
   const [device,setDevice] = useState('')
+  const volume = <div className="device-volume">
+    <strong>{root || 'No active drive'}</strong>
+    <small>{root ? readOnly ? '⚠ Read-only · Capacity unknown' : 'Selected library · Capacity unknown' : 'Choose a folder or mounted USB drive above.'}</small>
+    {!!knownRoots.length && <TreePanel className="device-roots" aria-label="Remembered drives">
+      {knownRoots.map(path=><TreeRow key={path}>
+        <button type="button" data-tree-choice="" title={path} onClick={()=>reconnect?.(path)}>
+          {path}<small>Unavailable · Retry connection</small>
+        </button>
+      </TreeRow>)}
+    </TreePanel>}
+    <div className="device-actions">
+      {root && <button type="button" onClick={library}>Open music library</button>}
+      <button type="button" onClick={collections}>Compare collections</button>
+      {playlists && <button type="button" onClick={playlists}>Open playlist export</button>}
+    </div>
+  </div>
   if (typeof navigator!=='undefined' && /Windows/.test(navigator.userAgent)) return <article className="usb">
-    <h1>USB management</h1>
+    {volume}
     <p>In File Explorer, check the drive letter and confirm your music folder is accessible.
       If you cannot save, check the SD adapter’s LOCK switch and your folder permissions.</p>
     <p>Finish all writes before safely ejecting. After reconnecting, use Choose folder or USB drive
@@ -29,7 +49,7 @@ export function UsbGuide() {
   const valid = /^disk\d+(s\d+)*$/.test(device)
   const path = '/dev/'+(valid ? device : 'disk7')
   return <article className="usb">
-    <h1>USB management</h1>
+    {volume}
     <p>When macOS mounts a drive read-only, Audiator can browse tracks but cannot save edits.
       Run these commands one at a time in Terminal. Copying a command does not run it.</p>
     <h2>1. Find your music volume</h2>

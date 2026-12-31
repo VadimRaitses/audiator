@@ -1,8 +1,9 @@
+import { TreePanel, TreeRow } from './TreePanel'
 import { MusicLink } from './MusicLink'
 import { matchPlaylist } from './import-playlist'
 import { useEffect, useRef, useState } from 'react'
 import type { Playlist, PlaylistAction, Track } from '../model'
-import { Player } from './Player'
+import { clock } from './Player'
 import { SmartPlaylistEditor } from './SmartPlaylistEditor'
 
 type Send = (action:PlaylistAction)=>void
@@ -89,8 +90,8 @@ export function download(list:Playlist,pura=false) {
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
 
-export function Playlists({session,lists,activeId,tracks,loaded,send,report}:{
-  session:string,lists:Playlist[],activeId?:string,tracks:Track[],loaded:Track[],send:(action:PlaylistAction)=>Promise<boolean>,report:(message:string)=>void
+export function Playlists({session,lists,activeId,tracks,loaded,send,report,play}:{
+  session:string,lists:Playlist[],activeId?:string,tracks:Track[],loaded:Track[],send:(action:PlaylistAction)=>Promise<boolean>,report:(message:string)=>void,play?:(rows:Track[],id?:string)=>void
 }) {
   const picker = useRef<HTMLInputElement>(null)
   const [editor,setEditor] = useState<'create'|'edit'>()
@@ -109,8 +110,7 @@ export function Playlists({session,lists,activeId,tracks,loaded,send,report}:{
   const byPath = new Map(tracks.map(row=>[row.name,row]))
   const queue = list?.paths.map(name=>byPath.get(name) ?? {name,error:'Unavailable'}) ?? []
   return <div className="workspace playlists">
-    <Player session={session} key={activeId} rows={queue} report={report}/>
-    <div className="library">
+    <div className="library playlist-work" data-rules={!!editor}>
       <aside className="playlist-sidebar" aria-label="Playlists">
         <div className="playlist-sidebar-actions">
           <button onClick={()=>setEditor('create')}>New smart playlist</button>
@@ -122,19 +122,22 @@ export function Playlists({session,lists,activeId,tracks,loaded,send,report}:{
           if (file) void importList(file)
         }}/>
         <NewList label="Create" create={name=>send({kind:'create',name,tracks:[]})}/>
-        <div className="list-choices">
-          {lists.map(item=><button key={item.id} aria-current={item.id===activeId}
+        <TreePanel className="list-choices" aria-label="Manual and smart playlists">
+          {lists.map(item=><TreeRow key={item.id}><button data-tree-choice="" title={item.name} aria-current={item.id===activeId}
             onClick={()=>{setEditor(undefined);void send({kind:'open',id:item.id})}}>
             <span>{item.name}</span><span>{item.smart && 'Smart · '}{item.paths.length}</span>
-          </button>)}
-        </div>
+          </button></TreeRow>)}
+        </TreePanel>
       </aside>
       <section>
-        {editor ? <SmartPlaylistEditor key={editor==='edit' ? list?.id : 'create'} list={editor==='edit' ? list : undefined}
-          cancel={()=>setEditor(undefined)} save={async action=>{if (await send(action)) setEditor(undefined)}}/> :
-        !list ? <p id="empty">Create a playlist or choose one on the left.</p> : <>
+        {!list ? <p id="empty">Create a playlist or choose one on the left.</p> : <>
           <div className="playlist-tools">
             <strong>{list.name}</strong>
+            <small>{queue.length} tracks{queue.length>0 && queue.every(row=>row.duration!==undefined) &&
+              ' · '+clock(queue.reduce((sum,row)=>sum+(row.duration ?? 0),0))}
+              {queue.length>0 && queue.every(row=>row.bytes!==undefined) &&
+                ' · '+(queue.reduce((sum,row)=>sum+(row.bytes ?? 0),0)/1e6).toFixed(2)+' MB'}</small>
+            <button disabled={!queue.some(row=>row.id)} onClick={()=>play?.(queue)}>Play playlist</button>
             <button onClick={()=>{
               const name = prompt('Playlist name',list.name)
               if (name?.trim()) send({kind:'rename',id:list.id,name})
@@ -152,10 +155,10 @@ export function Playlists({session,lists,activeId,tracks,loaded,send,report}:{
             }}>Delete playlist</button>
           </div>
           {!queue.length && <p id="empty">{list.smart ? 'No indexed tracks match these rules.' :
-            'In Music library, hover over a track and choose the playlist icon to add it here.'}</p>}
+            'In Music library, choose a track’s playlist action to add it here.'}</p>}
           {queue.map((row:Track,index)=><div className="playlist-track" key={row.name}>
             <span>{index+1}</span>
-            <div>{row.title || row.name}<small>{row.error || <MusicLink artist={row.artist}/>} {row.album && <MusicLink artist={row.artist} album={row.album}/>} {row.name}</small></div>
+            <div onDoubleClick={()=>{if(row.id) play?.(queue,row.id)}}>{row.title || row.name}<small>{row.error || <MusicLink artist={row.artist}/>} {row.album && <MusicLink artist={row.artist} album={row.album}/>} {row.name}</small></div>
             {!list.smart && <>
               {([-1,1] as const).map(step=><button key={step} disabled={!list.paths[index+step]}
                 aria-label={'Move '+row.name+(step===1?' down':' up')}
@@ -165,6 +168,11 @@ export function Playlists({session,lists,activeId,tracks,loaded,send,report}:{
           </div>)}
         </>}
       </section>
+      {editor && <aside className="playlist-rule-panel" aria-label="Smart playlist rules">
+        <SmartPlaylistEditor key={editor==='edit' ? list?.id : 'create'} session={session} list={editor==='edit' ? list : undefined}
+          cancel={()=>setEditor(undefined)} save={async action=>{if (await send(action)) setEditor(undefined)}}/>
+      </aside>}
+
     </div>
     <small>Playlists are saved on this Mac for the current library. M0 Pura imports .m3u files from _explaylist_data at the card root. Select the card root as your library and use M0 Pura M3U for A:/ paths. Standard downloads use relative paths.</small>
   </div>

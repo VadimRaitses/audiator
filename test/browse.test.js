@@ -117,14 +117,12 @@ test('errors render in a dismissible dialog with a single OK button',()=>{
   assert.match(html,/<form method="dialog"><button[^>]*>OK<\/button>/)
 })
 
-test('theme picker defaults to system and offers light and dark modes',()=>{
+test('appearance exposes a keyboard-accessible dialog trigger',()=>{
   const {createElement} = require('react')
   const {renderToStaticMarkup} = require('react-dom/server')
   const {ThemePicker} = require('../src/ui/ThemePicker')
   const html = renderToStaticMarkup(createElement(ThemePicker))
-  assert.match(html,/value="system" selected/)
-  assert.match(html,/value="dark"/)
-  assert.match(html,/value="light"/)
+  assert.match(html,/<button type="button" aria-haspopup="dialog">Appearance<\/button>/)
 })
 
 test('ID3v1 selections offer standard genres and block unsupported drafts',()=>{
@@ -139,13 +137,16 @@ test('ID3v1 selections offer standard genres and block unsupported drafts',()=>{
   assert.match(render('Custom'),/<button disabled="">Review changes/)
 })
 
-test('desktop workspace keeps the player and editor outside the scrolling library',()=>{
+test('the shared shell renders all workspaces and owns a single player outside the scrolling content',()=>{
   const {createElement} = require('react')
   const {renderToStaticMarkup} = require('react-dom/server')
   const {App} = require('../src/ui/App')
   const html = renderToStaticMarkup(createElement(App))
-  assert.doesNotMatch(html,/<h1>Music library/)
-  assert.match(html,/class="workspace".*class="player".*class="library".*<aside>.*<section>.*<\/section><\/div><footer>/)
+  assert.equal(html.match(/<h1>Music library<\/h1>/g).length,1)
+  assert.equal(html.match(/aria-label="Track player"/g).length,1)
+  assert.match(html,/class="shell-content".*class="split-body".*<\/fieldset><div class="shell-playback">/)
+  for (const label of ['Music library','Playlists','Library health','Tag cleanup','Audio Analysis','Duplicates','Collections','Devices &amp; USB'])
+    assert.ok(html.includes('aria-label="'+label+'"'))
 })
 
 test('row actions target the hovered track independently of the checked track',()=>{

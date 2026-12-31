@@ -1,10 +1,10 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { AnalysisJob, AnalysisTrack, Waveform } from '../audio-analysis'
+import type { AnalysisIssue, AnalysisJob, AnalysisTrack, Waveform } from '../audio-analysis'
 
 // Increment when decoding, peak aggregation or loudness measurement changes.
 const analyzerVersion = 1
-type Metadata = Omit<AnalysisTrack,'path'|'cached'>
-export type AnalysisSource = {path:string,stamp:string,metadata:Metadata,cached:boolean}
+type Metadata = Omit<AnalysisTrack,'path'|'cached'|'issue'>
+export type AnalysisSource = {path:string,stamp:string,metadata:Metadata,cached:boolean,issue?:AnalysisIssue}
 export type StoredAnalysisJob = {
   id:string, root:string, volume:string, paths:string[], progress:AnalysisJob
 }
@@ -24,6 +24,10 @@ export class AnalysisStore {
       CREATE TABLE IF NOT EXISTS analysis_waveforms (
         root TEXT, path TEXT, stamp TEXT NOT NULL, version INTEGER NOT NULL, waveform TEXT NOT NULL, PRIMARY KEY(root,path)
       );
+      CREATE TABLE IF NOT EXISTS analysis_issues (
+        root TEXT, path TEXT, stamp TEXT NOT NULL, version INTEGER NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL,
+        PRIMARY KEY(root,path)
+      );
       CREATE TABLE IF NOT EXISTS analysis_jobs (
         root TEXT PRIMARY KEY, id TEXT NOT NULL, volume TEXT NOT NULL, paths TEXT NOT NULL, progress TEXT NOT NULL
       )`)
@@ -32,11 +36,14 @@ export class AnalysisStore {
   sources(root:string) {
     const rows = new Map<string,AnalysisSource>()
     for (const row of this.db.prepare(`
-      SELECT s.path,s.stamp,s.metadata,w.stamp IS NOT NULL AS cached FROM analysis_sources s
+      SELECT s.path,s.stamp,s.metadata,w.stamp IS NOT NULL AS cached,i.kind,i.message FROM analysis_sources s
       LEFT JOIN analysis_waveforms w ON w.root=s.root AND w.path=s.path AND w.stamp=s.stamp AND w.version=?
-      WHERE s.root=? ORDER BY s.path`).iterate(analyzerVersion,root)) {
+      LEFT JOIN analysis_issues i ON i.root=s.root AND i.path=s.path AND i.stamp=s.stamp AND i.version=?
+      WHERE s.root=? ORDER BY s.path`).iterate(analyzerVersion,analyzerVersion,root)) {
       const path = String(row.path)
-      rows.set(path,{path,stamp:String(row.stamp),metadata:JSON.parse(String(row.metadata)),cached:!!row.cached})
+      const issue:AnalysisIssue|undefined = row.kind==='failed' || row.kind==='warning' ?
+        {kind:row.kind,message:String(row.message)} : undefined
+      rows.set(path,{path,stamp:String(row.stamp),metadata:JSON.parse(String(row.metadata)),cached:!!row.cached,issue})
     }
     return rows
   }
@@ -74,8 +81,29 @@ export class AnalysisStore {
   }
 
   saveWaveform(root:string, path:string, stamp:string, waveform:Waveform) {
-    this.db.prepare('INSERT OR REPLACE INTO analysis_waveforms VALUES (?,?,?,?,?)')
-      .run(root,path,stamp,analyzerVersion,JSON.stringify(waveform))
+    this.db.exec('BEGIN')
+    try {
+      this.db.prepare('INSERT OR REPLACE INTO analysis_waveforms VALUES (?,?,?,?,?)')
+        .run(root,path,stamp,analyzerVersion,JSON.stringify(waveform))
+      if (waveform.warning) this.saveIssue(root,path,stamp,{kind:'warning',message:waveform.warning})
+      else this.db.prepare('DELETE FROM analysis_issues WHERE root=? AND path=?').run(root,path)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  issue(root:string, path:string, stamp?:string):AnalysisIssue|undefined {
+    const row = this.db.prepare(`SELECT kind,message FROM analysis_issues
+      WHERE root=? AND path=? AND version=? AND (? IS NULL OR stamp=?)`)
+      .get(root,path,analyzerVersion,stamp ?? null,stamp ?? null)
+    if (row?.kind==='failed' || row?.kind==='warning') return {kind:row.kind,message:String(row.message)}
+  }
+
+  saveIssue(root:string, path:string, stamp:string, issue:AnalysisIssue) {
+    this.db.prepare('INSERT OR REPLACE INTO analysis_issues VALUES (?,?,?,?,?,?)')
+      .run(root,path,stamp,analyzerVersion,issue.kind,issue.message)
   }
 
   job(root:string):StoredAnalysisJob|undefined {

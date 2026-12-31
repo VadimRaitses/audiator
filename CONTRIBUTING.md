@@ -16,7 +16,7 @@ Use a disposable music folder. Audiator writes tags directly and permanently del
 - Keep file access and SQLite operations in `src/server/`, React components in `src/ui/` and shared types in `src/model.ts`.
 - Use two spaces for indentation. Follow nearby TypeScript conventions and keep changes focused.
 - Add regression tests in `test/*.test.js`. Generate temporary MP3 fixtures instead of committing music or personal library data.
-- Update [functional requirements](REQUIREMENTS.md) and the [README](README.md) when behavior changes.
+- Update the [README](README.md) when user-facing behavior changes.
 
 ## Verify and submit
 

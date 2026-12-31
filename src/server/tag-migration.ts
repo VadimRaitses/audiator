@@ -26,6 +26,14 @@ function indexedTracks({db,root}:Library) {
   return files
 }
 
+function indexedTrack({db,root}:Library,name:unknown):[string,string][] {
+  if (typeof name!=='string' || !/\.mp3$/i.test(name) || path.isAbsolute(name) || name.startsWith('../'))
+    return []
+  const file = path.resolve(root,name)
+  if (libraryPath(root,file)!==name) return []
+  return db.prepare('SELECT 1 FROM health_members WHERE root=? AND file=? AND linked=0').get(root,file) ? [[name,file]] : []
+}
+
 function journals({db}:Library) {
   db.exec(`CREATE TABLE IF NOT EXISTS tag_migration_recovery (
     root TEXT NOT NULL, volume TEXT NOT NULL, batch TEXT NOT NULL, path TEXT NOT NULL,
@@ -74,11 +82,11 @@ async function refreshed(current:Library, changes:Change[]) {
   }
 }
 
-export async function tagMigration(action:string, data:{paths?:unknown,encoding?:unknown,token?:unknown}) {
+export async function tagMigration(action:string, data:{path?:unknown,paths?:unknown,encoding?:unknown,token?:unknown}) {
   const current = active(), {db,root,session} = current
   journals(current)
   if (action==='list') {
-    const entries = [...indexedTracks(current)]
+    const entries = data.path===undefined ? [...indexedTracks(current)] : indexedTrack(current,data.path)
     const tracks:{path:string,versions:string[]}[] = []
     for (let index=0; index<entries.length; index+=16) {
       const page = await Promise.all(entries.slice(index,index+16).map(async ([name,file])=>{

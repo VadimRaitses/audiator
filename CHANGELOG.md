@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Use a shared workspace rail, adjustable library panels and a persistent player with waveform and duplicate audition.
+- Preview and customize a shared palette in Appearance, with Reference Copper as the default for new users.
+
+- Build smart playlists from era presets, match genre aliases and subgenres, exclude genre branches, and preview duration and storage limits before saving.
+- Filter Audio Analysis results for playback problems or legacy MP3 tags. Review tag migration from the inspector or save a verified recovered copy of an MP3 with recoverable frame errors.
+- Recover Audio Analysis waveforms from MP3s with isolated frame errors and show clearer messages for unreadable tracks.
+
 ## 0.8.0
 
 - Keep Music library folder navigation responsive by prioritizing folder reads and using smaller responses for loaded folder toggles.

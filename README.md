@@ -29,9 +29,15 @@ Audiator opens in your browser. Run `make start` for subsequent sessions. Press 
 2. Open an album in the folder tree. Press **Play** to listen, or use **Missing tags only** to find incomplete entries.
 3. Check the tracks you want to change. If filenames contain the correct song titles, choose **Titles from filenames**, check the preview and click **Save titles**.
 4. Select the tracks again to apply a shared artist, album or genre. Choose **Review changes** and confirm. Blank fields keep their existing values.
-5. Wait for saving to finish before ejecting the drive. If you move files in Finder, hover over their common parent folder and click **↻ Sync**.
+5. Wait for saving to finish before ejecting the drive. If you move files in Finder, open the common parent folder’s actions menu and choose **Sync folder**.
 
 **Saving changes the original files in place.** Audiator keeps no backups and has no undo. If you want to experiment first, use a copy of an album.
+
+### Appearance and workspace panels
+
+Open **Appearance** to preview and apply a color scheme or switch to compact tables. **Reference Copper** is the default for new users. Choose **Customize scheme** to edit a preset’s color roles. The preview keeps the last readable colors while an invalid hex value or contrast issue is present. **Apply** remembers the selection across app launches.
+
+In Music library, toggle **Folders** or **Inspector** to change which panels are visible. Drag their separators or use the arrow keys on a focused separator to resize them. Open **Devices & USB** for mounted-drive instructions and actions.
 
 ## Collections
 
@@ -48,7 +54,7 @@ Tracks are paired once, first by relative path without the extension and then by
 
 ## Library health
 
-Choose **Library health** beside the selected path, then **Scan library**. This checks unopened folders too. To compare two collections, enable **Compare another drive or folder** and select a separate location. The dashboard shows volume usage and combined counts. Click a check to see the affected tracks, or the track count to see everything. The first completed scan enables automatic health updates for that library.
+Open **Library health** in the workspace rail and choose **Scan library**. This checks unopened folders too. To compare two collections, enable **Compare another drive or folder** and select a separate location. The dashboard shows volume usage and combined counts. Click a check to see the affected tracks, or the track count to see everything. The first completed scan enables automatic health updates for that library.
 
 After restarting, reopen the same library to resume an interrupted health scan. Audiator checks file paths and timestamps again and reuses unchanged analysis. Keep both drives connected when resuming a comparison. With older caches that lack a saved report, Audiator shows a provisional dashboard for the selected library while it verifies files. Start a new comparison to pair older caches. Explicitly cancelled scans stay cancelled.
 
@@ -57,7 +63,7 @@ After restarting, reopen the same library to resume an interrupted health scan. 
 - **Inside Audiator**, saving tags or artwork, converting, deleting, moving and syncing tracks queues an update. A batch of edits is processed together. A verified metadata-only write keeps its acoustic fingerprint and invalidates the old file hash.
 - **In Finder or File Explorer**, copy the new album into the indexed folder. Audiator waits for a pause in filesystem notifications, then checks the affected folders and new subfolders. It also checks directory timestamps in small batches because some USB filesystems miss notifications.
 - **After reconnecting**, Audiator checks paths and file stamps against the stored index. A changed mount path or drive letter identifies a separate library. Reselect the drive if needed.
-- **If a change is missing**, use **↻ Sync** on the album or its common parent. Sync also refreshes the visible music tree, which loads independently from the health index. Use **Full rescan** to check the entire library and reuse unchanged cached analysis.
+- **If a change is missing**, use **Sync folder** in the actions menu for the album or its common parent. Sync also refreshes the visible music tree, which loads independently from the health index. Use **Full rescan** to check the entire library and reuse unchanged cached analysis.
 
 The dashboard shows **Last full scan** and **Updated** separately. It displays the previous completed report during updates. When no drive is selected, open **Library health** to view the most recent saved report offline. A cancelled scan leaves that report intact.
 
@@ -163,9 +169,7 @@ To import new music, choose the destination folder in **Music library** and drop
 
 Selecting a drive reads its top-level folders and supported audio files. Click a folder to load its direct tracks and subfolders. Search, filters, and bulk selection apply only to loaded tracks. Collapsing a folder keeps its tracks in memory.
 
-Audiator creates `audiator.sqlite` in the project root on first selection. It remembers discovered folder paths and expansion states by selected absolute path. On startup, Audiator opens the most recently used accessible library. If all saved paths are unavailable, the picker lists them in recent order. Reconnect a drive, click a path to retry, or choose another folder. Click a restored folder to load its tracks. After moving files in Finder, hover over the common parent of the old and new folders and click **↻ Sync**. This checks that folder and all its subfolders, updates playback paths and refreshes SQLite. Use ↻ beside **Loaded tracks** to scan the whole library. Sync does not modify MP3s.
-
-See [Functional requirements](REQUIREMENTS.md) for implemented behavior, requested changes and open proposals.
+Audiator creates `audiator.sqlite` in the project root on first selection. It remembers discovered folder paths and expansion states by selected absolute path. On startup, Audiator opens the most recently used accessible library. If all saved paths are unavailable, the picker lists them in recent order. Reconnect a drive, click a path to retry, or choose another folder. Click a restored folder to load its tracks. After moving files in Finder, open the actions menu for the common parent of the old and new folders and choose **Sync folder**. This checks that folder and all its subfolders, updates playback paths and refreshes SQLite. Open the **Loaded tracks** actions menu to sync the whole library. Sync does not modify MP3s.
 
 ## Refresh and library data
 
@@ -200,7 +204,9 @@ For MP3s with only an existing ID3v1 footer, Audiator edits the final 128 bytes 
 
 ## Playback
 
-Open a folder and press **Play** at the top of the library to start with the first visible track, or check one track to start there. **Previous** and **Next** wrap around. **Shuffle** starts a random order or keeps the current song playing while shuffling the rest. Playback advances automatically and stops at the end of the queue. The player shows elapsed time, duration and progress. **Stop** resets to the beginning. Changing the selection stops playback. Audio streams directly from the selected library, including read-only drives.
+Open a folder and press **Play** in the player to queue the visible tracks. Check one track to start there, use a track’s **Play track** action, or choose **Play playlist** in Playlists. **Previous** and **Next** wrap around. **Shuffle** changes queue order without starting playback. **Pause** preserves position, the progress slider seeks while paused, and **Stop** clears the queue. Playback stops after the final track.
+
+The player stays available when you switch workspaces, browse folders or change appearance. Waveform playback and duplicate listening pause the main queue. Choose **Return to queue** to continue from the previous position and play or pause state. Read-only drives support playback.
 
 ## Audio Analysis
 
@@ -236,13 +242,48 @@ for unchanged tracks. Automatic folder and tag discovery pauses when you
 leave Audio Analysis. A batch you start can continue in the background and
 yields to Music library folder reads.
 
+If an MP3 has isolated frame errors, Audiator can save a waveform with a
+warning that there may be gaps. Tracks with no decodable audio or too many
+damaged frames are reported as failed.
+
+### Find and repair problem tracks
+
+After analyzing a batch, use **File issues** to find tracks with decoding
+errors. Audiator keeps each track's result and explains it in the inspector.
+If an MP3 has recoverable frame errors, choose **Recover MP3 copy** to review
+the destination and create a separate 320 kbps MP3 beside the original.
+The copy is re-encoded and may contain gaps. It keeps common text tags and
+omits embedded artwork. A file with no decodable audio needs a good source
+copy.
+
+Choose **Legacy MP3 tags** to find ID3v1-only and ID3v2.2 tracks.
+Select a track and click **Review tag migration** to preview an ID3v2.3
+update. Run a **Library health** scan first if the track is not indexed for
+migration. The preview flags incompatible fields, and a completed migration
+can be undone.
+
 ## Playlists
 
 Hover over a track in **Music library**, then hover over the list-plus icon and click a playlist name. You can also type a new name and choose **Create & add**. To add several tracks together, check their boxes and click **+ Playlist**. Audiator skips duplicates.
 
 Open **Playlists** to play a list, change track order with the arrows, rename the list or remove entries. Removing tracks or deleting a playlist leaves the audio files untouched. Audiator stores playlists locally in SQLite, separately for each selected library path.
 
-Choose **New smart playlist** to match all or any rules for artist, genre, release year, bitrate, date first indexed, or artwork. Add one artist per line to match a set of favourite artists. Choose track-path order or a random selection, and set an optional track limit. Audiator evaluates the rules against indexed tracks when opening a smart playlist. Edit the rules to change its membership, or use **Reshuffle** for a new random selection. Export the current results using the regular M3U controls.
+Choose **New smart playlist** in **Playlists** or **Collections**. Start with
+an era preset, such as **Nu & Alt Metal (1994–2008)** or
+**Classic Metal (1970–1992)**, or
+write your own rules for artist, genre, release year, bitrate, date first
+indexed, and artwork. Preset rules are editable. Genre matching recognizes
+aliases such as `Nu-Metal` and `Nu Metal`. Match a genre branch to include its
+subgenres, and enter exclusions one per line to remove those branches even
+when the playlist matches any rule.
+
+Set an optional track, duration, or size limit. The size limit uses the
+indexed sizes of the original audio files. When a cap is set, Audiator skips
+tracks that exceed the remaining space or time and tracks missing the
+measurement for that cap. The live preview shows the matching tracks, total
+duration, and source size as you edit. In random order, saving uses the same
+shuffle as the preview. Use **Reshuffle** for a new order and the regular
+**Download M3U** controls to export the current results.
 
 **Import M3U** reads UTF-8 M3U or M3U8 files with paths relative to the selected library root. Sync the library first to load all tracks. Review skipped entries before importing.
 
@@ -250,7 +291,7 @@ Choose **New smart playlist** to match all or any rules for artist, genre, relea
 
 ## Organize by album
 
-Open a writable folder and hover over its name in the tree. Click **⊞ Organize by album** to preview all supported tracks directly in that folder, regardless of search filters or checkbox selection. Save any album edits first. Uncheck albums you want to leave alone and confirm the move.
+Open the actions menu for a writable folder in the tree. Choose **Organize by album** to preview all supported tracks directly in that folder, regardless of search filters or checkbox selection. Save any album edits first. Uncheck albums you want to leave alone and confirm the move.
 
 Audiator creates or reuses album subfolders, combining capitalization variants and replacing filesystem-reserved characters with hyphens. Tracks without an album tag, conflicting filenames and tracks already in subfolders stay in place. Moving files changes their paths, so external playlists may need updating. Sync the folder first if you changed files in Finder.
 
@@ -262,7 +303,7 @@ For **Rename album folders**, check every audio track in each flat album folder.
 
 ## Find and convert non-MP3 files
 
-For **320 kbps MP3** copies, check one or more non-MP3 tracks and click **To MP3**. Alternatively, hover over a folder and click **MP3** to include its subfolders. Review the checked files, deselect any to skip and click **Convert**. Existing MP3s stay untouched. The default keeps the source files beside the new copies. A higher output bitrate cannot restore detail lost in an earlier encoding.
+For **320 kbps MP3** copies, check one or more non-MP3 tracks and click **To MP3**. Alternatively, open a folder’s actions menu and choose **Convert to MP3** to include its subfolders. Review the checked files, deselect any to skip and click **Convert**. Existing MP3s stay untouched. The default keeps the source files beside the new copies. A higher output bitrate cannot restore detail lost in an earlier encoding.
 
 Open a folder or choose **Find non-MP3** above the folder tree to check filenames across the library. Amber counts indicate potential audio sources, purple counts indicate other files, and a diamond points to matches in collapsed subfolders. Click a count to review that folder’s non-MP3 files. Hidden files and symbolic links are excluded.
 
@@ -282,7 +323,7 @@ Run `make start` after changes. It bundles the React interface with esbuild and 
 - `src/ui/` contains React components, browser session state, metadata review and API calls.
 - `src/model.ts` defines the shared data types. Generated browser assets go in `build/`.
 
-See the [architecture map](ARCHITECTURE.md), [functional requirements](REQUIREMENTS.md) and [project decisions](DECISIONS.md).
+See the [architecture map](ARCHITECTURE.md) and [project decisions](DECISIONS.md).
 
 ## Desktop builds
 

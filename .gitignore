@@ -19,5 +19,18 @@ windows/obj/
 *.p12
 *.p8
 
-# Local Codex usage history
+# Local Codex configuration, planning, and session tools
+/.codex/
+/.agents/
 /.audiator-usage/
+/AGENTS.md
+/REQUIREMENTS.md
+/STATE.md
+/tasks/
+/Archive.zip
+/scripts/check-tasks.cjs
+/scripts/session-docs.cjs
+/scripts/session-usage.cjs
+/test/check-tasks.test.js
+/test/session-docs.test.js
+/test/session-usage.test.js
