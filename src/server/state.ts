@@ -33,7 +33,7 @@ export async function directPath(file:string) {
 export async function stamp(file:string) {
   const s = await fs.lstat(file)
   if (!s.isFile() || !await directPath(file)) throw Error('File path changed')
-  return { key: [s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs].join(), mode: s.mode }
+  return { key: [s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs].join(), mode: s.mode, bytes: s.size }
 }
 export function message(error:unknown) {
   return error instanceof Error ? error.message : String(error)

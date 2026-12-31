@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { TreePanel, TreeRow } from './TreePanel'
+import { useAudition } from './PlaybackBoundary'
+import { clock } from './Player'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { DuplicateGroup, DuplicateCopy, DuplicateResult, HealthRow, LibraryView } from '../model'
 import { api } from './api'
 
@@ -34,6 +37,8 @@ export function advice(rows:HealthRow[]) {
 
 interface Props {
   target?:{group:number,updated?:number}
+  visible?:boolean
+  removed?:(path:string)=>void
   session:string
   health:()=>void
   changed:(lib:LibraryView)=>void
@@ -85,23 +90,23 @@ export function ArtistList({branches,active,select}:{
   const selected=useRef<HTMLButtonElement>(null)
   useEffect(()=>{expand(current)},[current])
   useEffect(()=>{selected.current?.scrollIntoView({block:'nearest'})},[active])
-  return <div className="dup-list" aria-label="Duplicate groups by artist">
+  return <TreePanel className="dup-list" aria-label="Duplicate groups by artist">
     {branches.map(({id,name,tracks})=>{
       const open=expanded===id
-      return <div key={id}>
-        <button className="dup-artist" aria-expanded={open} title={name} onClick={()=>expand(open ? undefined : id)}>
-          <span aria-hidden="true">{open?'▾':'▸'}</span><strong>{name}</strong><small>{tracks.length}</small>
-        </button>
-        {open && tracks.map(g=><button className="dup-track" key={g.key} ref={g.key===active ? selected : undefined}
+      return <div key={id} data-tree-branch="">
+        <TreeRow><button data-tree-choice="" className="dup-artist" aria-expanded={open} title={name} onClick={()=>expand(open ? undefined : id)}>
+          <span aria-hidden="true">{open?'▾':'▸'}</span><strong>{name}</strong><small title="Duplicate groups">{tracks.length}</small>
+        </button></TreeRow>
+        {open && tracks.map(g=><TreeRow key={g.key}><button data-tree-choice="" className="dup-track" ref={g.key===active ? selected : undefined}
           aria-pressed={g.key===active} title={g.rows[0].title} onClick={()=>select(g.key)}>
           <span>{g.rows[0].title}</span><small>{g.rows.length} copies</small>
-        </button>)}
+        </button></TreeRow>)}
       </div>
     })}
-  </div>
+  </TreePanel>
 }
 
-export function DuplicateManager({session,health,changed,report,target}:Props) {
+export function DuplicateManager({session,health,changed,report,target,removed:onRemoved,visible:workspaceVisible=true}:Props) {
   const [groups,setGroups]=useState<DuplicateGroup[]>([])
   const [updated,setUpdated]=useState<number>()
   const [busy,setBusy]=useState(true)
@@ -114,6 +119,7 @@ export function DuplicateManager({session,health,changed,report,target}:Props) {
   const [inspection,reinspect]=useState(0)
   const [rechecking,setRechecking]=useState(false)
   const [notice,setNotice]=useState('')
+  const handledTarget=useRef<typeof target>(undefined)
   const displayed=useRef<DuplicateGroup|undefined>(undefined)
   const lastRemoval=useRef<{removed:string,kept:string}|undefined>(undefined)
   const eligible=(group:DuplicateGroup)=>group.intentional===(filter==='Intentional') &&
@@ -146,9 +152,13 @@ export function DuplicateManager({session,health,changed,report,target}:Props) {
     setBusy(true)
     api.duplicates(session,{kind:'list'}).then(result=>{
       if (closed) return
-      if (!revision && target && target.updated===result.updated) {
+      if (target && target!==handledTarget.current && target.updated===result.updated) {
         const match=result.groups?.find(g=>g.rows[0].group===target.group)
         if (match) {
+          handledTarget.current=target
+          setFolder('')
+          setSearch('')
+          chooseKeep(undefined)
           select(match.key)
           setFilter(match.intentional?'Intentional':'Review')
         }
@@ -157,9 +167,9 @@ export function DuplicateManager({session,health,changed,report,target}:Props) {
       reinspect(n=>n+1)
     }).catch(e=>{if (!closed) report(e.message)}).finally(()=>{if (!closed) setBusy(false)})
     return ()=>{closed=true}
-  },[session,revision])
+  },[session,revision,target])
   useEffect(()=>{
-    if (!rechecking || busy) return
+    if (!workspaceVisible || !rechecking || busy) return
     let closed=false
     let timer:ReturnType<typeof setTimeout>
     async function check() {
@@ -174,7 +184,7 @@ export function DuplicateManager({session,health,changed,report,target}:Props) {
     }
     timer=setTimeout(check,1250)
     return ()=>{closed=true;clearTimeout(timer)}
-  },[session,updated,rechecking,busy,filter,folder])
+  },[workspaceVisible,session,updated,rechecking,busy,filter,folder])
   const query=normalize(search).toLowerCase()
   const eligibleGroups=groups.filter(eligible)
   const folderCounts=new Map<string,number>()
@@ -188,13 +198,13 @@ export function DuplicateManager({session,health,changed,report,target}:Props) {
   const group=visible.find(g=>g.key===selected) || branches[0]?.tracks[0]
   useEffect(()=>{displayed.current=group},[group])
   function refreshAfterRemoval(removed:string,kept:string) {
+    onRemoved?.(removed)
     lastRemoval.current={removed,kept}
     reload(n=>n+1)
   }
   return <div className="duplicates" aria-busy={busy}>
     <div className="dup-tools">
-      <strong>Duplicate Manager</strong>
-      <input type="search" placeholder="Search title, artist or path" aria-label="Search duplicates" value={search} disabled={busy}
+      <input type="search" placeholder="Search duplicate groups" aria-label="Search duplicates" value={search} disabled={busy}
         onChange={e=>setSearch(e.target.value)}/>
       <select aria-label="Duplicate filter" value={filter} disabled={busy} onChange={e=>setFilter(e.target.value)}>
         <option>Review</option><option value="Exact">Includes exact matches</option><option>Intentional</option>
@@ -239,10 +249,15 @@ Pick<Props,'session'|'report'|'changed'> & {
   const retained=copies.findIndex(copy=>copy.path===keptPath && copy.audio)
   const keep=retained<0 ? undefined : retained
   const [playing,setPlaying]=useState<number>()
+  const [inspected,setInspected]=useState<number>()
+  const [isPlaying,setIsPlaying]=useState(false)
+  const [elapsed,setElapsed]=useState(0)
+  const [duration,setDuration]=useState(0)
   const [busy,setBusy]=useState(false)
   const [review,setReview]=useState<{index:number,token:string}>()
   const audio=useRef<HTMLAudioElement>(null)
   const position=useRef(0)
+  const audition=useAudition()?.controller
   useEffect(()=>{
     let closed=false
     const player=audio.current
@@ -250,7 +265,7 @@ Pick<Props,'session'|'report'|'changed'> & {
       if (!closed) { setCopies(r.copies || []); status(r) }
     })
       .catch(e=>{if (!closed) report(e.message)})
-    return ()=>{closed=true;player?.pause()}
+    return ()=>{closed=true;if (player) audition?.end(player);player?.pause()}
   },[])
   async function run(task:()=>Promise<void>) {
     setBusy(true)
@@ -260,10 +275,11 @@ Pick<Props,'session'|'report'|'changed'> & {
   function listen(i:number) {
     const player=audio.current!
     if (playing!==i || !player.getAttribute('src') || player.error) {
-      position.current=player.currentTime || 0
-      player.src='/audio/'+copies[i].audio
+      if (player.readyState>0) position.current=player.currentTime
+      player.src='/audio/'+encodeURIComponent(copies[i].audio!)
       setPlaying(i)
     }
+    audition?.begin(player,'Audition A/B')
     void player.play().catch(e=>{if (e.name!=='AbortError' && !player.error) report(e.message)})
   }
   function preview(i:number) {
@@ -288,6 +304,17 @@ Pick<Props,'session'|'report'|'changed'> & {
       afterRemoval(removed,kept)
     })
   }
+  const inspectedCopy = inspected===undefined ? undefined : copies[inspected]
+  const comparison = copies.map((copy,index)=>{
+    const row = rows[index]
+    return {
+      ...fields(row,copy),Format:format(row),Bitrate:row.lossless ? 'Lossless' : rate(row),Size:size(row.bytes),
+      Duration:row.duration ? clock(row.duration) : undefined,
+      'Sample rate':copy.sampleRate ? copy.sampleRate+' Hz' : undefined,
+      'Bit depth':copy.bits ? copy.bits+' bit' : undefined,
+      'Match evidence':row.matches.join(' · '),Playlists:copy.playlists.join(', ') || 'None'
+    }
+  })
   return <div className="dup-compare">
     <div className="dup-tools">
       <strong>Group {rows[0].group} · {rows.length} copies</strong>
@@ -299,49 +326,89 @@ Pick<Props,'session'|'report'|'changed'> & {
     <small>{advice(rows)} Match reasons may vary within a group.</small>
     <div className="dup-tools">
       <strong>{playing===undefined?'Compare audio':'Copy '+(playing+1)}</strong>
-      <audio ref={audio} controls preload="none" onLoadedMetadata={e=>{
+      <audio ref={audio} preload="none"
+        onPause={()=>setIsPlaying(false)}
+        onEnded={()=>setIsPlaying(false)}
+        onTimeUpdate={event=>setElapsed(event.currentTarget.currentTime)}
+        onDurationChange={event=>setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
+        onLoadedMetadata={e=>{
         const player=e.currentTarget
-        if (position.current && position.current<player.duration) player.currentTime=position.current
-      }} onError={e=>{
+        if (Number.isFinite(player.duration)) player.currentTime=Math.min(position.current,player.duration)
+        position.current=0
+      }} onPlay={()=>setIsPlaying(true)} onError={e=>{
         const player=e.currentTarget
         if (!player.getAttribute('src')) return
         if (!player.src.endsWith('/preview') && [3,4].includes(player.error?.code || 0)) {
+          position.current=player.currentTime || position.current
           player.src+='/preview'
           void player.play().catch(()=>{})
         } else report('Cannot play this copy. Check the drive, FFmpeg and the health index.')
       }}/>
+      <button type="button" disabled={playing===undefined || !copies[playing]?.audio} onClick={()=>{
+        if (isPlaying) audio.current?.pause()
+        else if (playing!==undefined) listen(playing)
+      }}>{isPlaying ? 'Pause copy' : 'Resume copy'}</button>
+      <div className="timeline">
+        <span>{clock(elapsed)}</span>
+        <input type="range" aria-label="Duplicate audition position" disabled={!duration} min={0} max={duration || 1}
+          step={0.05} value={Math.min(elapsed,duration || 1)}
+          onChange={event=>{if (audio.current && duration) audio.current.currentTime=event.currentTarget.valueAsNumber}}/>
+        <span>{duration ? clock(duration) : '–:––'}</span>
+      </div>
     </div>
-    <div className="dup-cards">
-      {!copies.length && <p>Checking copies…</p>}
-      {copies.map((c,i)=>{
-        const r=rows[i]
-        const folder=copyFolder(c.path)
-        const matches=folderCounts.get(folder) || 0
-        return <div key={c.path} className="dup-card" data-keep={keep===i}>
-          <div className="dup-tools"><strong>Copy {i+1}</strong>
-            <button disabled={!c.audio || busy || refreshing} onClick={()=>listen(i)}>▶ Listen</button>
-            <button disabled={!c.audio || c.stale || busy || refreshing} onClick={()=>void run(async()=>{
-              await api.duplicates(session,{kind:'open-folder',key,copy:c.path})
-            })}>Open folder</button></div>
-          <b>{c.drive}</b><small>{c.path.slice(c.drive.length).replace(/^[/\\]/,'')}</small>
-          {matches>1 && <button className="dup-review-folder" disabled={busy || refreshing} onClick={()=>reviewFolder(folder)}>
-            Review {matches} groups in this folder</button>}
-          <small>{!c.audio?'Copy unavailable':c.stale?'Index needs rechecking before removal':c.readOnly?'Read-only':null}</small>
-          <strong>{format(r)} · {r.lossless?'Lossless':rate(r)} · {size(r.bytes)}</strong>
-          <small>{[r.duration && Math.round(r.duration)+' s',c.sampleRate && c.sampleRate+' Hz',c.bits && c.bits+' bit'].filter(Boolean).join(' · ')}</small>
-          <small>Matched by {r.matches.join(' · ')}</small>
-          <dl>{Object.entries(fields(r,c)).map(([name,value])=><div key={name}><dt>{name}</dt>
-            <dd className={!value?'missing':''}>{value || 'Missing'}</dd></div>)}</dl>
-          {keep!==undefined && keep!==i && <div className="dup-risk">
-            {lossWarnings(r,rows[keep],c,copies[keep]).map(w=><small key={w}>{w}</small>)}
-          </div>}
-          {!intentional && <div className="dup-tools">
-            <button disabled={busy || refreshing || !c.audio} aria-pressed={keep===i} onClick={()=>chooseKeep(c.path)}>{keep===i?'✓ Keeping':'Keep'}</button>
-            {keep!==undefined && keep!==i && <button disabled={busy || refreshing || !c.audio || c.stale || copies[keep].stale || c.readOnly}
-              onClick={()=>preview(i)}>Review removal</button>}
-          </div>}
+    <div className="dup-detail" data-inspector={!!inspectedCopy}>
+      <div className="dup-cards">
+        {!copies.length ? <p>Checking copies…</p> : <table className="dup-matrix" aria-label="Compare duplicate copies" style={{'--copy-count':copies.length} as CSSProperties}>
+          <thead><tr><th scope="col">File details</th>
+            {copies.map((copy,index)=><th key={copy.path} scope="col" className="dup-card"
+              data-keep={keep===index} data-playing={isPlaying && playing===index}>
+              <strong>Copy {index+1}</strong>
+              <div className="dup-tools">
+                <button disabled={!copy.audio || busy || refreshing} onClick={()=>listen(index)}>▶ Listen</button>
+                <button aria-pressed={inspected===index} onClick={()=>setInspected(index)}>Inspect</button>
+              </div>
+              <small title={copy.path}>{copy.path}</small>
+              <small>{!copy.audio?'Copy unavailable':copy.stale?'Index needs rechecking before removal':copy.readOnly?'Read-only':null}</small>
+            </th>)}
+          </tr></thead>
+          <tbody>
+            {Object.keys(comparison[0]).map(name=>{
+              const values=comparison.map(copy=>copy[name as keyof typeof copy])
+              const differs=new Set(values).size>1
+              return <tr key={name}><th scope="row">{name}</th>
+                {values.map((value,index)=><td key={copies[index].path} data-keep={keep===index}>
+                  {value || 'Missing'}{differs && <small className="copy-difference">Differs</small>}
+                </td>)}
+              </tr>
+            })}
+            {!intentional && <tr><th scope="row">Review</th>{copies.map((copy,index)=><td key={copy.path}>
+              <div className="dup-tools">
+                <button disabled={busy || refreshing || !copy.audio} aria-pressed={keep===index}
+                  onClick={()=>chooseKeep(copy.path)}>{keep===index?'✓ Keeping':'Keep'}</button>
+                {keep!==undefined && keep!==index && <button
+                  disabled={busy || refreshing || !copy.audio || copy.stale || copies[keep].stale || copy.readOnly}
+                  onClick={()=>preview(index)}>Review removal</button>}
+              </div>
+              {keep!==undefined && keep!==index && <div className="dup-risk">
+                {lossWarnings(rows[index],rows[keep],copy,copies[keep]).map(warning=><small key={warning}>{warning}</small>)}
+              </div>}
+            </td>)}</tr>}
+          </tbody>
+        </table>}
+      </div>
+      {inspectedCopy && inspected!==undefined && <aside className="dup-evidence" aria-label="Copy evidence">
+        <div className="inspector-heading"><strong>Copy {inspected+1} evidence</strong>
+          <button type="button" aria-label="Close copy inspector" onClick={()=>setInspected(undefined)}>×</button>
         </div>
-      })}
+        <strong>{rows[inspected].title}</strong>
+        <small>{inspectedCopy.path}</small>
+        <p>{rows[inspected].matches.join(' · ')}</p>
+        <button disabled={!inspectedCopy.audio || inspectedCopy.stale || busy || refreshing} onClick={()=>void run(async()=>{
+          await api.duplicates(session,{kind:'open-folder',key,copy:inspectedCopy.path})
+        })}>Open folder</button>
+        {(folderCounts.get(copyFolder(inspectedCopy.path)) || 0)>1 &&
+          <button disabled={busy || refreshing} onClick={()=>reviewFolder(copyFolder(inspectedCopy.path))}>Review groups in this folder</button>}
+      </aside>}
     </div>
     {review && keep!==undefined && <dialog className="error-dialog dup-review" ref={el=>{if (el && !el.open) el.showModal()}}
       onCancel={()=>setReview(undefined)} aria-label="Review duplicate removal">

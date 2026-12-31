@@ -22,8 +22,6 @@ export function Filters({rows,count,value,change}:Props) {
     .map(option => <option key={option}>{option}</option>)
   return <>
     <nav>
-      <input type="search" id="search" placeholder="Search loaded tracks" value={value.search}
-        onChange={e=>change({search:e.target.value})}/>
       <label><input type="checkbox" checked={value.missing}
         onChange={e=>change({missing:e.target.checked})}/> Missing tags only</label>
       <strong>{count} of {rows.length} loaded tracks</strong>

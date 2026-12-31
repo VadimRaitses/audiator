@@ -1,4 +1,4 @@
-import type { SmartPlaylistDefinition } from './smart-playlist'
+import type { SmartPlaylistDefinition, SmartPlaylistPreview } from './smart-playlist'
 
 export const fields = ['artist', 'album', 'genre'] as const
 export type Field = typeof fields[number]
@@ -10,6 +10,7 @@ export type Track = Patch & {
   titleMissing?: boolean
   duration?: number
   bitrate?: number
+  bytes?: number
   hasArtwork?: boolean
   hasEmbeddedArtwork?: boolean
   legacy?: boolean
@@ -69,8 +70,8 @@ export interface Playlist {
 }
 export type PlaylistAction =
   | {kind:'create',name:string,tracks:string[]}
-  | {kind:'create-smart',name:string,smart:SmartPlaylistDefinition}
-  | {kind:'update-smart',id:string,smart:SmartPlaylistDefinition}
+  | {kind:'create-smart',name:string,smart:SmartPlaylistDefinition,seed?:string}
+  | {kind:'update-smart',id:string,smart:SmartPlaylistDefinition,seed?:string}
   | {kind:'rename',id:string,name:string}
   | {kind:'delete'|'open',id:string}
   | {kind:'add',id:string,tracks:string[]}
@@ -209,6 +210,7 @@ export type CollectionAction =
   | {kind:'remember',source:string,target:string}
   | {kind:'index'|'read',root:string}
   | {kind:'playlist',root:string,edit:PlaylistAction}
+  | {kind:'preview-smart',root:string,smart:SmartPlaylistDefinition,seed:string}
   | {kind:'verify',root:string,id:string}
 export interface CollectionResult {
   libraries?:CollectionInfo[]
@@ -218,6 +220,7 @@ export interface CollectionResult {
   lists?:Playlist[]
   id?:string
   missing?:string[]
+  preview?:SmartPlaylistPreview
   progress?:{root:string,done:number,running:boolean,warning?:string}
 }
 

@@ -4,8 +4,18 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { Playlist, PlaylistAction, PlaylistResult, Track } from '../model'
 import { type Library, stamp, tracks } from './state'
-import { smartCandidates, smartPaths, validateSmartPlaylist } from './smart-playlists'
+import { previewSmartPlaylist, smartCandidates, smartPaths, validateSmartPlaylist } from './smart-playlists'
 import type { SmartPlaylistDefinition } from '../smart-playlist'
+
+function previewSeed(value:unknown) {
+  if (typeof value!=='string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value))
+    throw Error('Invalid smart playlist preview. Reopen the editor.')
+  return value
+}
+
+export function previewPlaylist(library:Pick<Library,'db'|'root'>, smart:SmartPlaylistDefinition, seed:string) {
+  return previewSmartPlaylist(library,smart,previewSeed(seed))
+}
 
 export function playlists({db,root}:Pick<Library,'db'|'root'>):Playlist[] {
   const rows = db.prepare(`SELECT id,name,paths,NULL AS definition,NULL AS seed FROM playlists WHERE root=?
@@ -60,7 +70,7 @@ async function resolveTracks({root,db}:Library,list:Playlist) {
   const rows:Track[] = []
   const lookup = db.prepare('SELECT metadata FROM catalog WHERE root=? AND name=?')
   const candidates = list.smart && smartCandidates({root,db})
-  playlistAudio.clear()
+  const registered = new Map([...playlistAudio].map(([id,track])=>[track.file,{id,before:track.before}]))
   for (const name of list.paths) {
     const file = path.join(root,name)
     const cached = !candidates && lookup.get(root,name)
@@ -70,10 +80,16 @@ async function resolveTracks({root,db}:Library,list:Playlist) {
       if (!audioMime(name) || libraryPath(root,file)!==name ||
           name.split('/').includes('..')) throw Error('Invalid path')
       const before = await stamp(file)
-      const id = randomUUID()
+      const previous = registered.get(file)
+      // Another playlist can be browsed while the current queue still uses these IDs.
+      const id = previous?.before.key===before.key ? previous.id : randomUUID()
+      if (previous && previous.id!==id) playlistAudio.delete(previous.id)
       playlistAudio.set(id,{file,before})
+      registered.set(file,{id,before})
       rows.push({...track,title,name,id})
     } catch {
+      const previous = registered.get(file)
+      if (previous) playlistAudio.delete(previous.id)
       rows.push({title,name,error:'Unavailable'})
     }
   }
@@ -110,8 +126,9 @@ export function editPlaylist(library:Pick<Library,'db'|'root'>,action:PlaylistAc
   if (action.kind==='create-smart' || action.kind==='update-smart') {
     if (action.kind==='update-smart' && !list.smart) throw Error('This playlist has no rules.')
     const smart = validateSmartPlaylist(action.smart)
+    const seed = action.seed===undefined ? randomUUID() : previewSeed(action.seed)
     db.prepare('INSERT OR REPLACE INTO smart_playlists(root,id,name,definition,seed) VALUES(?,?,?,?,?)')
-      .run(root,list.id,list.name,JSON.stringify(smart),randomUUID())
+      .run(root,list.id,list.name,JSON.stringify(smart),seed)
     return {lists:playlists(library),id:list.id}
   }
   if (list.smart) {

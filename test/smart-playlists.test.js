@@ -9,7 +9,7 @@ const {saveCover} = require('../src/server/artwork')
 const {collections,registerCollection} = require('../src/server/collections')
 const {deleteTrack} = require('../src/server/delete-track')
 const {active,scan,folder,syncFolder} = require('../src/server/library')
-const {managePlaylist,playlistAudio,playlists,updatePlaylistPath} = require('../src/server/playlists')
+const {managePlaylist,playlistAudio,playlists,previewPlaylist,updatePlaylistPath} = require('../src/server/playlists')
 const {smartPaths,validateSmartPlaylist} = require('../src/server/smart-playlists')
 const {m3u} = require('../src/ui/Playlists')
 
@@ -35,6 +35,7 @@ function setup(t) {
 
 const rock = {field:'genre',op:'is',value:'rock'}
 const definition = (rules,extra={})=>({match:'all',rules,order:'path',...extra})
+const previewSeed = 'b30cb3ad-38aa-489e-b2e6-c7f8a1b9098c'
 
 test('smart rules match known metadata and stable random results are limited without duplicates',()=>{
   const rows = [
@@ -101,6 +102,30 @@ test('smart rules persist beside legacy playlists and re-evaluate live catalog m
   assert.ok(fs.existsSync(path.join(root,'Band','One.mp3')))
 })
 
+test('preview and save use the same shuffled order and the indexed source file sizes',async t=>{
+  const {root,db,write} = setup(t)
+  const names = ['Band/One.mp3','Band/Two.mp3','Other/Three.mp3']
+  for (const name of names) write(name,'Test Band',1999)
+  await scan(root,db)
+  await folder('Band',true)
+  await folder('Other',true)
+  const oneSize = fs.statSync(path.join(root,names[0])).size
+  const smart = definition([rock],{order:'random',sizeLimitBytes:oneSize*2})
+  const current = active()
+  assert.throws(()=>previewPlaylist(current,smart,'bad seed'),/Invalid smart playlist preview/)
+  const preview = previewPlaylist(current,smart,previewSeed)
+  assert.equal(preview.count,2)
+  assert.equal(preview.bytes,oneSize*2)
+  assert.equal(preview.unknownSize,0)
+  assert.deepEqual(playlists(current),[])
+
+  const saved = await managePlaylist(current,{kind:'create-smart',name:'Fits on USB',smart,seed:previewSeed})
+  assert.deepEqual(saved.lists[0].paths,preview.tracks.map(track=>track.name))
+  assert.equal(saved.lists[0].smart.sizeLimitBytes,oneSize*2)
+  const edited = await managePlaylist(current,{kind:'update-smart',id:saved.id,smart,seed:previewSeed})
+  assert.deepEqual(edited.lists[0].paths,saved.lists[0].paths)
+})
+
 test('indexed and offline Collections provide smart tracks and retain their rules on a verified rename',async t=>{
   const {root,db,write} = setup(t)
   write('Band/One.mp3','The Band',1999)
@@ -122,8 +147,12 @@ test('indexed and offline Collections provide smart tracks and retain their rule
   assert.deepEqual(active().rows,[])
   const renamed = root+'-moved'
   fs.renameSync(root,renamed)
+  const twoSize = fs.statSync(path.join(renamed,'Other/Two.mp3')).size
   const smart = definition([rock,{field:'year',op:'at-least',value:2000}])
-  const {id,lists} = await call({kind:'playlist',root,edit:{kind:'create-smart',name:'New rock',smart}})
+  const {preview} = await call({kind:'preview-smart',root,smart:{...smart,sizeLimitBytes:twoSize},seed:previewSeed})
+  assert.deepEqual(preview.tracks.map(row=>row.name),['Other/Two.mp3'])
+  assert.equal(preview.bytes,twoSize)
+  const {id,lists} = await call({kind:'playlist',root,edit:{kind:'create-smart',name:'New rock',smart,seed:previewSeed}})
   assert.deepEqual(lists[0].paths,['Other/Two.mp3'])
   await registerCollection(active().db,renamed)
   const verified = await call({kind:'verify',root:renamed,id})
@@ -158,4 +187,27 @@ test('indexed and offline Collections provide smart tracks and retain their rule
   const track = active().rows.find(row=>row.name===moved)
   assert.deepEqual(await deleteTrack(track.id),{suggestions:{artist:['The Band'],album:[],genre:['Rock']}})
   assert.deepEqual(playlists(active())[0].paths,['Band/One.mp3'])
+})
+
+test('playlist playback IDs survive opening another playlist and rotate after a file changes',async t=>{
+  const {root,db,write}=setup(t)
+  write('Band/One.mp3','First',1999)
+  write('Other/Two.mp3','Second',2001)
+  await scan(root,db)
+  await folder('Band',true)
+  await folder('Other',true)
+  const send=action=>managePlaylist(active(),action)
+  const resolved=active().rows
+  const first=await send({kind:'create',name:'First queue',tracks:[resolved.find(row=>row.name==='Band/One.mp3').id]})
+  const second=await send({kind:'create',name:'Second queue',tracks:[resolved.find(row=>row.name==='Other/Two.mp3').id]})
+  const open=id=>send({kind:'open',id})
+  const {id}= (await open(first.id)).rows[0]
+  await open(second.id)
+  assert.equal(playlistAudio.get(id)?.file,path.join(root,'Band/One.mp3'))
+  assert.equal((await open(first.id)).rows[0].id,id)
+  fs.appendFileSync(path.join(root,'Band/One.mp3'),Buffer.from([0]))
+  assert.notEqual((await open(first.id)).rows[0].id,id)
+  assert.equal(playlistAudio.has(id),false)
+  await scan(path.join(root,'Other'),db)
+  assert.equal(playlistAudio.size,0)
 })

@@ -8,7 +8,7 @@ import { artwork, picture, saveCover } from './artwork'
 import { searchCovers, onlinePicture } from './cover-search'
 import { chooseFolder } from './platform'
 import { fileInfo, openFolder } from './file-info'
-import { managePlaylist } from './playlists'
+import { managePlaylist, previewPlaylist } from './playlists'
 import { organizeTracks } from './organization'
 import { planAlbums, moveAlbums } from './organize'
 import { importTrack } from './import-tracks'
@@ -26,7 +26,8 @@ import { tryFix, library, scan, folder, folderTree, syncFolder, findOtherFolders
 import { message } from './state'
 import { save, saveDiscovery } from './save'
 import { tagMigration } from './tag-migration'
-import { audioAnalysisAction } from './audio-analysis'
+import { audioAnalysisAction, hasAnalysisFrameWarning } from './audio-analysis'
+import { recoverAudio } from './recover-audio'
 
 const run = promisify(execFile)
 const token = randomUUID()
@@ -86,7 +87,7 @@ export function start() {
       let body = ''
       for await (const chunk of req.setEncoding('utf8')) body += chunk
       const migration = req.url?.match(/^\/api\/tag-migration\/(list|preview|apply|undo)$/)?.[1]
-      if (!migration && !['/genre-search','/genre-lookup','/apple-genre-search','/discover-metadata','/save-discovery','/collections','/duplicates','/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/organize','/import-refresh','/other','/find-other','/convert','/playlist'].includes(req.url || '')) throw Error('Unknown endpoint')
+      if (!migration && !['/genre-search','/genre-lookup','/apple-genre-search','/discover-metadata','/save-discovery','/collections','/duplicates','/health','/artwork','/save-cover','/cover-search','/info','/open-folder','/repair','/scan','/restore','/folder','/save','/delete','/sync','/albums','/move-albums','/organize','/import-refresh','/other','/find-other','/convert','/playlist','/smart-playlist-preview','/recover-audio'].includes(req.url || '')) throw Error('Unknown endpoint')
       const data = JSON.parse(body || '{}')
       if (req.url === '/collections') return res.end(JSON.stringify(await collections(data.action)))
       if (req.url === '/health' && data.action==='latest' && (!library || data.session===library.session))
@@ -95,6 +96,21 @@ export function start() {
       if (req.url !== '/scan' && (!library || data.session !== library.session))
         throw Error('Library changed. Choose the folder again.')
       if (migration) return res.end(JSON.stringify(await tagMigration(migration,data)))
+      if (req.url==='/smart-playlist-preview' && library)
+        return res.end(JSON.stringify(previewPlaylist(library,data.smart,data.seed)))
+      if (req.url==='/recover-audio' && library) {
+        const current = library
+        const result = await recoverAudio(current,data.action,(name,key)=>hasAnalysisFrameWarning(current,name,key))
+        if (result.output) {
+          try {
+            const folder = path.posix.dirname(result.output)
+            result.library = await refreshLibraryDirectories([folder==='.' ? '' : folder])
+          } catch {
+            result.warning = 'The copy was saved. Refresh the library to find it.'
+          }
+        }
+        return res.end(JSON.stringify(result))
+      }
       const result = req.url === '/scan'
         ? await scan(await chooseFolder())
         : req.url === '/duplicates' ? await duplicates(data.action)

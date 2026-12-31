@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { hasLegacyMp3Tags } from '../audio-analysis'
 import type { LibraryView } from '../model'
 import { api, type TagMigrationEncoding, type TagMigrationList, type TagMigrationPreview, type TagMigrationResult } from './api'
 
@@ -9,12 +10,14 @@ const encodingLabel:Record<TagMigrationEncoding,string> = {
 }
 const resultLabel = {ready:'Ready', saved:'Migrated', restored:'Restored', skipped:'Skipped'}
 
-export function TagMigration({session,close,changed}:{session:string,close:()=>void,changed:(library:LibraryView)=>void}) {
+export function TagMigration({session,close,changed,initialPath,openHealth}:{
+  session:string,close:()=>void,changed:(library:LibraryView)=>void,initialPath?:string,openHealth?:()=>void
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [list,setList] = useState<TagMigrationList>()
   const [selected,setSelected] = useState(new Set<string>())
-  const [search,setSearch] = useState('')
-  const [version,setVersion] = useState('')
+  const [search,setSearch] = useState(initialPath ?? '')
+  const [version,setVersion] = useState(initialPath ? 'legacy' : '')
   const [limit,setLimit] = useState(pageSize)
   const [encoding,setEncoding] = useState<TagMigrationEncoding>('unicode')
   const [plan,setPlan] = useState<TagMigrationPreview>()
@@ -24,11 +27,16 @@ export function TagMigration({session,close,changed}:{session:string,close:()=>v
   const [error,setError] = useState('')
 
   function loadList() {
-    return api.tagMigrationList(session).then(next=>setList(next))
+    return api.tagMigrationList(session,initialPath).then(next=>setList(next))
   }
   useEffect(()=>{
     dialog.current?.showModal()
-    void run('Loading indexed MP3 tracks…',loadList)
+    void run('Loading indexed MP3 tracks…',async()=>{
+      const next = await api.tagMigrationList(session,initialPath)
+      setList(next)
+      if (initialPath && next.tracks.some(track=>track.path===initialPath && hasLegacyMp3Tags(track.versions)))
+        setSelected(new Set([initialPath]))
+    })
   },[session])
 
   async function run(message:string,task:()=>Promise<void>) {
@@ -43,6 +51,7 @@ export function TagMigration({session,close,changed}:{session:string,close:()=>v
   const query = search.trim().toLocaleLowerCase()
   const matching = useMemo(()=>list?.tracks.filter(track=>{
     if (!track.path.toLocaleLowerCase().includes(query)) return false
+    if (version==='legacy') return hasLegacyMp3Tags(track.versions)
     if (version==='id3v1-only') return track.versions.length===1 && track.versions[0]==='ID3v1'
     return !version || track.versions.includes(version)
   }) ?? [],[list,query,version])
@@ -97,6 +106,10 @@ export function TagMigration({session,close,changed}:{session:string,close:()=>v
     <h2 id="tag-migration-title">Migrate MP3 tags</h2>
     <div className="album-list">
       {picking && list && <div className="tag-migration-picker">
+        {initialPath && !list.tracks.some(track=>track.path===initialPath) && <p role="status">
+          Scan the current library in Library health to make this track available for migration.
+          {openHealth && <> <button onClick={openHealth}>Open Library health</button></>}
+        </p>}
         {list.readOnly && <p role="status">This library is read-only. You can preview changes and apply them after reconnecting with write access.</p>}
         <div className="health-options">
           <label>Find tracks <input type="search" value={search} disabled={!!busy} onChange={event=>{
@@ -108,6 +121,7 @@ export function TagMigration({session,close,changed}:{session:string,close:()=>v
             setLimit(pageSize)
           }}>
             <option value="">All versions</option>
+            <option value="legacy">Legacy MP3 tags</option>
             {versions.map(value=><option key={value}>{value}</option>)}
             {versions.includes('ID3v1') && <option value="id3v1-only">ID3v1 only</option>}
           </select></label>

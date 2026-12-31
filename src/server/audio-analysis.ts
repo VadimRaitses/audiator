@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { setImmediate } from 'node:timers/promises'
-import type { AnalysisAction, AnalysisInventory, AnalysisResponse, AnalysisTrack, Waveform } from '../audio-analysis'
+import type { AnalysisAction, AnalysisInventory, AnalysisIssue, AnalysisResponse, AnalysisTrack, Waveform } from '../audio-analysis'
 import { audioMime, editableTags } from '../formats'
 import { AnalysisStore, type AnalysisSource, type StoredAnalysisJob } from './analysis-store'
 import { waitForLibraryRead } from './library-io'
@@ -10,8 +10,9 @@ import { probeAudio } from './media'
 import { libraryPath } from './platform'
 import { analysisAudio, backupRoot, directPath, message, stamp, type Library } from './state'
 import { readMetadata } from './tag-file'
+import { inspectId3, openMp3 } from './tag-migration-file'
 import { healthIdentity } from './volume'
-import { analyzeWaveform } from './waveform'
+import { analyzeWaveform, AudioDecodeError } from './waveform'
 
 const offlineMessage = 'Library disconnected. Reconnect the original folder or drive to resume.'
 const maxBatch = 50_000
@@ -46,27 +47,38 @@ async function isMounted(root:string, expected:NonNullable<Awaited<ReturnType<ty
   return current?.dev===expected.dev && current?.ino===expected.ino
 }
 
-async function tags(file:string):Promise<Omit<AnalysisTrack,'path'|'cached'>> {
+async function mp3Versions(file:string) {
+  if (!/\.mp3$/i.test(file)) return undefined
   try {
-    const {common} = await readMetadata(file)
+    const source = await openMp3(file)
+    try { return (await inspectId3(source,(await source.stat()).size)).versions }
+    finally { await source.close() }
+  } catch { return [] }
+}
+
+async function tags(file:string):Promise<AnalysisSource['metadata']> {
+  try {
+    const {common,format} = await readMetadata(file)
     const genres = common.genres ?? []
     return {artist:common.artist,albumArtist:common.albumArtist,album:common.album,title:common.title,
-      genres,genre:genres.join(', ') || undefined}
+      genres,genre:genres.join(', ') || undefined,
+      tagVersions:/\.mp3$/i.test(file) ? format.tagTypes?.filter(type=>/^ID3v/i.test(type)) ?? [] : undefined}
   } catch {
+    const tagVersions = await mp3Versions(file)
     const data = await probeAudio(file).catch(()=>undefined)
-    if (!data) return {}
+    if (!data) return {tagVersions,genres:[]}
     const tags = Object.fromEntries(Object.entries(data.format?.tags ?? {})
       .map(([name,value])=>[name.toLowerCase(),String(value)]))
     return {artist:tags.artist,albumArtist:tags.album_artist,album:tags.album,title:tags.title,
-      genres:tags.genre ? [tags.genre] : [],genre:tags.genre}
+      genres:tags.genre ? [tags.genre] : [],genre:tags.genre,tagVersions}
   }
 }
 
 function inventoryView(sources:Iterable<AnalysisSource>, folders:string[]):Inventory {
   const tracks:AnalysisTrack[] = []
   const genreNames = new Map<string,string>()
-  for (const {path,metadata,cached} of sources) {
-    if (editableTags(path)) tracks.push({path,...metadata,cached})
+  for (const {path,metadata,cached,issue} of sources) {
+    if (editableTags(path)) tracks.push({path,...metadata,cached,issue})
     for (const value of metadata.genres ?? metadata.genre?.split(/[,;]/) ?? []) {
       const genre = value.trim().normalize()
       const key = genre.toLowerCase()
@@ -155,12 +167,16 @@ export class AudioAnalysis {
         const [name,file] = item.value
         const before = await stamp(file).catch(()=>undefined)
         const old = saved.get(name)
-        if (before && old?.stamp===before.key && old.metadata.genres) {
-          task.sources.set(name,{...old,cached:this.store.hasWaveform(root,name,before.key)})
+        const mp3 = /\.mp3$/i.test(name)
+        if (before && old?.stamp===before.key && old.metadata.genres && (!mp3 || old.metadata.tagVersions)) {
+          task.sources.set(name,{...old,cached:this.store.hasWaveform(root,name,before.key),
+            issue:this.store.issue(root,name,before.key)})
         } else if (before) {
           const metadata = await this.readTags(file)
+          if (mp3 && !metadata.tagVersions) metadata.tagVersions = []
           if ((await stamp(file).catch(()=>undefined))?.key===before.key) {
-            const source = {path:name,stamp:before.key,metadata,cached:this.store.hasWaveform(root,name,before.key)}
+            const source = {path:name,stamp:before.key,metadata,cached:this.store.hasWaveform(root,name,before.key),
+              issue:this.store.issue(root,name,before.key)}
             updates.push(source)
             task.sources.set(name,source)
           } else task.sources.delete(name)
@@ -198,18 +214,37 @@ export class AudioAnalysis {
     return {inventory,...inventoryView(task.sources.values(),[...task.folders])}
   }
 
-  private markCached(root:string, name:string, stamp:string) {
+  private markOutcome(root:string, name:string, stamp:string, cached:boolean, issue?:AnalysisIssue) {
     const task = this.lists.get(root)
     const source = task?.sources.get(name)
-    if (task && source?.stamp===stamp && !source.cached) {
-      task.sources.set(name,{...source,cached:true})
+    if (task && source?.stamp===stamp &&
+        (source.cached!==cached || source.issue?.kind!==issue?.kind || source.issue?.message!==issue?.message)) {
+      task.sources.set(name,{...source,cached,issue})
       this.updateInventory(task)
     }
   }
 
+  private savedDetail(root:string,name:string,stamp?:string) {
+    const waveform = this.store.waveform(root,name,stamp)
+    let issue = this.store.issue(root,name,stamp)
+    if (!issue && waveform?.warning) {
+      issue = {kind:'warning',message:waveform.warning}
+      if (stamp) {
+        this.store.saveIssue(root,name,stamp,issue)
+        this.markOutcome(root,name,stamp,true,issue)
+      }
+    }
+    return {waveform,issue}
+  }
+
+  hasFrameWarning(root:string,name:string,stamp:string) {
+    const issue = this.store.issue(root,name,stamp)
+    return issue ? issue.kind==='warning' : !!this.store.waveform(root,name,stamp)?.warning
+  }
+
   private async inspect(root:string, session:string, name:string):Promise<AnalysisResponse> {
     const file = fileIn(root,name)
-    if (!await mounted(root)) return {detail:{path:name,waveform:this.store.waveform(root,name)}}
+    if (!await mounted(root)) return {detail:{path:name,...this.savedDetail(root,name)}}
     const before = await stamp(file)
     if (this.playback?.session!==session || this.playback.file!==file || this.playback.key!==before.key ||
         !analysisAudio.has(this.playback.id)) {
@@ -217,7 +252,7 @@ export class AudioAnalysis {
       this.playback = {session,file,key:before.key,id:randomUUID()}
       analysisAudio.set(this.playback.id,{file,before})
     }
-    return {detail:{path:name,audio:this.playback.id,waveform:this.store.waveform(root,name,before.key)}}
+    return {detail:{path:name,audio:this.playback.id,...this.savedDetail(root,name,before.key)}}
   }
 
   private status(root:string) {
@@ -275,9 +310,10 @@ export class AudioAnalysis {
         if (!await isMounted(root,mount)) throw Error(offlineMessage)
         if (!this.store.isCurrent(job)) return
         const name = paths[progress.done], file = fileIn(root,name)
-        let reused = false
+        let reused = false, originalStamp:string|undefined
         try {
           const before = await stamp(file)
+          originalStamp = before.key
           if (before.key.split(',')[0]!==String(mount.dev)) throw Error('Track is on a different volume.')
           signal.throwIfAborted()
           reused = this.store.hasWaveform(root,name,before.key)
@@ -290,7 +326,7 @@ export class AudioAnalysis {
             if (before.key!==after.key) throw Error('Track changed during analysis.')
             this.store.saveWaveform(root,name,before.key,waveform)
           }
-          this.markCached(root,name,before.key)
+          this.markOutcome(root,name,before.key,true,this.store.issue(root,name,before.key))
         } catch (error) {
           signal.throwIfAborted()
           if (!await isMounted(root,mount)) throw Error(offlineMessage)
@@ -299,6 +335,13 @@ export class AudioAnalysis {
             throw Error(offlineMessage)
           if (code==='FFMPEG_MISSING')
             throw Error('FFmpeg is required for audio analysis. Install it and resume.')
+          if (error instanceof AudioDecodeError && originalStamp && this.store.isCurrent(job) &&
+              (await stamp(file).catch(()=>undefined))?.key===originalStamp) {
+            signal.throwIfAborted()
+            const issue:AnalysisIssue = {kind:'failed',message:error.message}
+            this.store.saveIssue(root,name,originalStamp,issue)
+            this.markOutcome(root,name,originalStamp,false,issue)
+          }
           progress.failed++
           progress.message = name+' · '+message(error)
         }
@@ -368,7 +411,7 @@ export class AudioAnalysis {
 }
 
 const services = new Map<string,AudioAnalysis>()
-export function audioAnalysisAction(library:Library, action:AnalysisAction) {
+function serviceFor(library:Library) {
   const main = library.db.location()
   const database = main ? main+'-analysis' : ':memory:'
   let service = services.get(database)
@@ -376,5 +419,13 @@ export function audioAnalysisAction(library:Library, action:AnalysisAction) {
     service = new AudioAnalysis(database)
     services.set(database,service)
   }
-  return service.handle(library,action)
+  return service
+}
+
+export function audioAnalysisAction(library:Library, action:AnalysisAction) {
+  return serviceFor(library).handle(library,action)
+}
+
+export function hasAnalysisFrameWarning(library:Library,name:string,stamp:string) {
+  return serviceFor(library).hasFrameWarning(library.root,name,stamp)
 }

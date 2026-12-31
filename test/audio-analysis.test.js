@@ -7,6 +7,8 @@ const { setTimeout:wait } = require('node:timers/promises')
 const { AudioAnalysis } = require('../src/server/audio-analysis')
 const { analysisAudio } = require('../src/server/state')
 const { withLibraryRead, waitForLibraryRead } = require('../src/server/library-io')
+const { AudioDecodeError } = require('../src/server/waveform')
+const { hasLegacyMp3Tags } = require('../src/audio-analysis')
 
 const waveform = {duration:1,peaks:[[-0.5,0.5]],loudness:[-9]}
 
@@ -237,6 +239,37 @@ test('an unavailable drive pauses a running scan without losing progress and res
   assert.equal(final.done,2)
   assert.equal(final.failed,0)
   assert.ok((await inventory(restarted)).tracks.every(row=>row.cached))
+})
+
+test('retains per-track audio issues across visits and ignores them after the file changes',async t=>{
+  const {create,root} = await setup(t)
+  const warning = 'Some MP3 frames could not be decoded.'
+  const bad = 'Nested/One.mp3', recoverable = 'Two.mp3'
+  let repaired = false
+  const decode = async file=>{
+    if (file.endsWith('Two.mp3')) return {...waveform,warning}
+    if (!repaired) throw new AudioDecodeError('No decodable MP3 audio was found.')
+    return waveform
+  }
+  const first = create(decode)
+  assert.ok((await inventory(first)).tracks.every(track=>hasLegacyMp3Tags(track.tagVersions)))
+  await first({kind:'scan',paths:[bad,recoverable]})
+  assert.equal((await until(first,'completed')).failed,1)
+  const reopened = create(decode)
+  const {tracks} = await inventory(reopened)
+  assert.deepEqual(tracks.map(({path,issue})=>[path,issue.kind]),[[bad,'failed'],[recoverable,'warning']])
+  const {detail} = await reopened({kind:'inspect',path:recoverable})
+  assert.deepEqual(detail.issue,{kind:'warning',message:warning})
+  assert.equal(detail.waveform.warning,warning)
+  assert.equal((await reopened({kind:'inspect',path:bad})).detail.issue.kind,'failed')
+
+  await fs.appendFile(path.join(root,bad),'different bytes')
+  assert.equal((await reopened({kind:'inspect',path:bad})).detail.issue,undefined)
+  assert.equal((await inventory(reopened)).tracks.find(row=>row.path===bad).issue,undefined)
+  repaired = true
+  await reopened({kind:'scan',paths:[bad]})
+  assert.equal((await until(reopened,'completed')).failed,0)
+  assert.equal((await reopened({kind:'inspect',path:bad})).detail.issue,undefined)
 })
 
 test('pausing and cancelling an analysis aborts its decoder without publishing partial data',async t=>{

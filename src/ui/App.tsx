@@ -1,3 +1,4 @@
+import { ReviewDialog } from './ReviewDialog'
 import { TagCleanup } from './TagCleanup'
 import { Collections } from './Collections'
 import { AudioAnalysis } from './AudioAnalysis'
@@ -16,11 +17,13 @@ import { OrganizationDialog } from './OrganizationDialog'
 import type { OrganizationResult } from '../organization'
 import { TrackImport, type TrackImportFile } from './TrackImport'
 import { DeleteDialog } from './DeleteDialog'
-import { Player } from './Player'
-import { ThemePicker } from './ThemePicker'
+import { Player, type PlaybackActions } from './Player'
+import { PlaybackBoundary } from './PlaybackBoundary'
+import { AppShell, type Workspace } from './AppShell'
+import { SplitWorkspace } from './SplitWorkspace'
 import { ErrorDialog } from './ErrorDialog'
 import { UsbGuide } from './UsbGuide'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DiscoveryEdit, HealthReport, FileInfo, LibraryView, Patch, Track, AlbumPlan, AlbumMove, OtherFile, PlaylistAction } from '../model'
 import { api } from './api'
 import { buildTree } from './browse'
@@ -36,24 +39,32 @@ const empty:LibraryView = {
 }
 
 export function App() {
-  const [tab,setTab] = useState('library')
+  const playback = useRef<PlaybackActions>(null)
+  const [tab,selectTab] = useState<Workspace>('library')
+  const [visited,setVisited] = useState<Workspace[]>(['library'])
+  function setTab(next:Workspace) {
+    selectTab(next)
+    setVisited(old=>old.includes(next) ? old : [...old,next])
+  }
   const [libraryView,setLibraryView] = useState<'tracks'|'artwork'>('tracks')
   const [organizing,setOrganizing] = useState(false)
-  const usb = tab==='usb'
   const [picker,setPicker] = useState<Picker|null>(null)
   const [playlistId,setPlaylistId] = useState<string>()
   const [playlistRows,setPlaylistRows] = useState<Track[]>([])
   const [knownRoots,setKnownRoots] = useState<string[]>([])
+  const [dismissedRoots,dismissRoots] = useState(false)
   const [library,setLibrary] = useState(empty)
   const [selection,setSelection] = useState(defaults)
   const [busy,setBusy] = useState(true)
   const [other,setOther] = useState<{relative:string,files:OtherFile[],scope:'inventory'|'folder'|'selected'} | null>(null)
   const [plan,setPlan] = useState<AlbumPlan | null>(null)
+  const [tagReview,reviewTags] = useState<{session:string,rows:Track[],patch:Patch}>()
+  const [inspected,setInspected] = useState<string>()
   const [deleting,setDeleting] = useState<Track | null>(null)
   const [duplicateTarget,setDuplicateTarget]=useState<{group:number,updated?:number}>()
-  const [healthOpen,setHealthOpen] = useState(false)
   const [healthReport,setHealthReport] = useState<HealthReport>()
   const [info,setInfo] = useState<FileInfo | null>(null)
+  const [sampleRates,setSampleRates] = useState<Record<string,number>>({})
   const [problem,setProblem] = useState('')
   const [status,setStatus] = useState('')
   const {session,root,rows,folders,loaded,suggestions} = library
@@ -66,6 +77,7 @@ export function App() {
   const selected = visible.filter(row => row.id && checked.has(row.id))
   const selectedFolder = selection.branch.reduce((node,key)=>node?.children.get(key),tree as typeof tree | undefined)?.relative ?? ''
 
+  const inspectedTrack = rows.find(row=>row.name===inspected && visible.includes(row))
   const unsupportedTags = selected.some(row=>!editableTags(row.name))
 
   function change(patch:Partial<Selection>) {
@@ -94,14 +106,17 @@ export function App() {
       const data = await (restorePage ? api.restore(requested) : api.choose())
       setStatus('')
       if (!data?.session) {
-        if (data && 'knownRoots' in data) setKnownRoots(data.knownRoots)
+        if (data && 'knownRoots' in data) {setKnownRoots(data.knownRoots);dismissRoots(false)}
         return
       }
       setKnownRoots([])
       setLibrary(data)
       setHealthReport(undefined)
+      setDuplicateTarget(undefined)
       setPlaylistId(undefined)
       setTab('library')
+      setInspected(undefined)
+      setSampleRates({})
       setSelection(restorePage ? restore(data.session,sessionStorage) : defaults)
     })
   }
@@ -165,7 +180,7 @@ export function App() {
   function openPlaylists() {
     setTab('lists')
     const item = library.playlists.find(p=>p.id===playlistId) ?? library.playlists[0]
-    if (item) void playlist({kind:'open',id:item.id})
+    if (item && tab!=='lists') void playlist({kind:'open',id:item.id})
   }
 
   function toggle(relative:string, expand:boolean, keys?:string[]) {
@@ -209,6 +224,7 @@ export function App() {
   function adoptLibrary(result:LibraryView) {
     const updatedTree = buildTree(result.rows,result.folders)
     const valid = new Set(result.rows.map(row=>row.id))
+    for (const row of rows) if (row.id && !valid.has(row.id)) playback.current?.remove(row.id)
     setSelection(current=>{
       let node = updatedTree
       const branch:string[] = []
@@ -257,7 +273,9 @@ export function App() {
 
   function showInfo(row:Track) {
     return run('Reading file information…',async()=>{
-      setInfo(await api.info(session,row.name))
+      const details = await api.info(session,row.name)
+      if (details.sampleRate) setSampleRates(old=>({...old,[row.name]:details.sampleRate!}))
+      setInfo(details)
       setStatus('')
     })
   }
@@ -329,11 +347,9 @@ export function App() {
     })
   }
 
-  function save(patch:Patch,fromNames=false,cleanupIds?:string[]) {
-    const ids=cleanupIds ?? selection.ids.filter(id=>available.has(id))
-    const changes = Object.entries(patch).map(([key,value])=>key+' → '+value)
-    if (!cleanupIds && !fromNames && !confirm(['Update '+ids.length+' track(s) in '+root+'?',...changes,
-      'This updates the files directly. No backup will be created.'].join('\n'))) return
+  function save(patch:Patch,fromNames=false,cleanupIds?:string[],reviewedIds?:string[]) {
+    const ids=cleanupIds ?? reviewedIds ?? selection.ids.filter(id=>available.has(id))
+    if (!ids.length || library.readOnly) return
     return run('Saving changes… Keep your drive connected.',async()=>{
       const result = await api.save(session,ids,patch,fromNames)
       const byId = new Map(result.results.map(item=>[item.id,item]))
@@ -396,6 +412,7 @@ export function App() {
       const titles = {...selection.titles}
       delete titles[id]
       change({ids:ids.filter(key=>key!==id),titles})
+      playback.current?.remove(id,deleting?.name)
       setStatus('Track deleted.')
       if (result.warning) setProblem(result.warning)
     })
@@ -403,47 +420,61 @@ export function App() {
 
   return <main onDragOver={event=>{if (event.dataTransfer.types.includes('Files')) event.preventDefault()}}
     onDrop={event=>{if (event.dataTransfer.types.includes('Files')) event.preventDefault()}}>
-    <fieldset disabled={busy}>
-      <div className="shell">
-        <header>
-          <b className="logo"><i>♫</i>Audiator</b>
-          <div className="views" role="group" aria-label="Audiator views">
-            <button aria-pressed={tab==='library'} onClick={()=>setTab('library')}>Music library</button>
-            <button aria-pressed={tab==='lists'} disabled={!session} onClick={openPlaylists}>Playlists</button>
-            <button aria-pressed={tab==='cleanup'} disabled={!session} onClick={()=>{setStatus('');setTab('cleanup')}}>Tag cleanup</button>
-            <button aria-pressed={tab==='collections'} onClick={()=>setTab('collections')}>Collections</button>
-            <button aria-pressed={tab==='analysis'} disabled={!session} onClick={()=>setTab('analysis')}>Audio Analysis</button>
-            <button aria-pressed={tab==='duplicates'} disabled={!session} onClick={()=>{setDuplicateTarget(undefined);setTab('duplicates')}}>Duplicates</button>
-            <button aria-pressed={usb} onClick={()=>setTab('usb')}>USB management</button>
-          </div>
-          <span className="volume-path" title={root || 'Choose a folder or mounted USB drive'}>
-            {root || 'No folder selected'}
-          </span>
-          <button className="health-button" onClick={()=>setHealthOpen(true)}>Library health</button>
-          <ThemePicker/>
-          {!usb && <button onClick={()=>open(false)}>Choose folder or USB drive</button>}
-        </header>
-        {usb && <UsbGuide/>}
-        {tab==='cleanup' && <TagCleanup key={session} library={library} open={loadCleanupFolder}
-          save={async(ids,patch)=>{await save(patch,false,ids)}} saveDiscovery={saveDiscovery} status={status} report={setProblem}/>}
-        {tab==='collections' && <Collections active={root} report={setProblem} onLists={(path,playlists)=>{
-          setLibrary(old=>old.root===path ? {...old,playlists} : old)
-          if (path===root) {setPlaylistId(undefined);setPlaylistRows([])}
-        }}/>}
-        {tab==='analysis' && session && <AudioAnalysis key={session} session={session}/>}
-        {tab==='duplicates' && !healthOpen && <DuplicateManager key={session} session={session} target={duplicateTarget}
-          health={()=>setHealthOpen(true)} report={setProblem} changed={data=>{
-            setLibrary(data)
-            setHealthReport(undefined)
-            const valid=new Set(data.rows.map(row=>row.id))
-            setSelection(old=>({...old,ids:old.ids.filter(id=>valid.has(id)),
-              titles:Object.fromEntries(Object.entries(old.titles).filter(([id])=>valid.has(id)))}))
-          }}/>}
-        {tab==='lists' && <Playlists session={session} loaded={rows} lists={library.playlists} activeId={playlistId} tracks={playlistRows}
-          send={playlist} report={setProblem}/>}
+      <PlaybackBoundary session={session} workspace={tab}>
+      <AppShell active={tab} root={root} knownRoots={knownRoots} readOnly={library.readOnly} busy={busy} session={session}
+        playback={<Player session={session} key={session} rows={tab==='library' ? visible : []}
+          startId={ids.length===1 ? ids[0] : undefined} report={setProblem} actions={playback} sampleRates={sampleRates}/>}
+        search={tab==='library' && session ? <input type="search" id="search" aria-label="Search loaded tracks"
+          placeholder="Search loaded tracks" value={selection.search} disabled={busy}
+          onChange={event=>change({search:event.currentTarget.value})}/> : undefined}
+        breadcrumb={tab==='library' ? selectedFolder : undefined} choose={()=>open(false)}
+        actions={{
+          library:()=>setTab('library'),lists:openPlaylists,cleanup:()=>{setStatus('');setTab('cleanup')},
+          collections:()=>setTab('collections'),analysis:()=>setTab('analysis'),
+          duplicates:()=>setTab('duplicates'),
+          health:()=>setTab('health'),usb:()=>setTab('usb')
+        }}>
+        {visited.includes('usb') && <div className="workspace-page" hidden={tab!=='usb'}>
+          <UsbGuide root={root} readOnly={library.readOnly} knownRoots={knownRoots}
+            reconnect={path=>open(true,path)} library={()=>setTab('library')}
+            playlists={session ? openPlaylists : undefined} collections={()=>setTab('collections')}/>
+        </div>}
+        {session && visited.includes('cleanup') && <div className="workspace-page" hidden={tab!=='cleanup'}>
+          <TagCleanup key={session} library={library} open={loadCleanupFolder}
+            save={async(ids,patch)=>{await save(patch,false,ids)}} saveDiscovery={saveDiscovery} status={status} report={setProblem}
+            play={tracks=>playback.current?.play(tracks)}/>
+        </div>}
+        {visited.includes('collections') && <div className="workspace-page" hidden={tab!=='collections'}>
+          <Collections active={root} report={setProblem} onLists={(path,playlists)=>{
+            setLibrary(old=>old.root===path ? {...old,playlists} : old)
+            if (path===root) {setPlaylistId(undefined);setPlaylistRows([])}
+          }}/>
+        </div>}
+        {session && visited.includes('analysis') && <div className="workspace-page" hidden={tab!=='analysis'}>
+          <AudioAnalysis key={session} session={session} visible={tab==='analysis'} changed={adoptLibrary} openHealth={()=>setTab('health')}/>
+        </div>}
+        {session && visited.includes('duplicates') && <div className="workspace-page" hidden={tab!=='duplicates'}>
+          <DuplicateManager key={session} session={session} target={duplicateTarget}
+            health={()=>setTab('health')} report={setProblem} visible={tab==='duplicates'}
+            removed={path=>{
+              const prefix=root.replace(/[/\\]$/,'')+(/^[A-Za-z]:/.test(root) ? '\\' : '/')
+              if (path.startsWith(prefix)) playback.current?.remove(undefined,path.slice(prefix.length).replaceAll('\\','/'))
+            }} changed={data=>{
+              adoptLibrary(data)
+              setHealthReport(undefined)
+            }}/>
+        </div>}
+        {session && visited.includes('lists') && <div className="workspace-page" hidden={tab!=='lists'}>
+          <Playlists key={session} session={session} loaded={rows} lists={library.playlists} activeId={playlistId} tracks={playlistRows}
+            send={playlist} report={setProblem} play={(tracks,id)=>playback.current?.play(tracks,id)}/>
+        </div>}
+        {visited.includes('health') && <div className="workspace-page" hidden={tab!=='health'}>
+          <HealthDialog key={session} duplicates={session ? group=>{
+            setDuplicateTarget(group ? {group,updated:healthReport?.updatedAt} : undefined)
+            setTab('duplicates')
+          } : undefined} session={session} root={root} active={tab==='health'} report={healthReport} setReport={setHealthReport} changed={adoptLibrary}/>
+        </div>}
         <div className="workspace" hidden={tab!=='library'}>
-          {tab==='library' && <Player session={session} key={JSON.stringify([session,selection.branch,ids.length===1 ? ids[0] : null])}
-            rows={visible} startId={ids.length===1 ? ids[0] : undefined} report={setProblem}/>}
           {library.readOnly && <small role="alert"><strong>Read-only drive.</strong> Saving disabled. See USB management for help.</small>}
           {tab==='library' && session && !library.readOnly && <TrackImport key={JSON.stringify([session,selectedFolder])}
             folder={selectedFolder} disabled={busy} submit={importTracks}/>}
@@ -454,6 +485,8 @@ export function App() {
               <button type="button" aria-pressed={libraryView==='tracks'} onClick={()=>setLibraryView('tracks')}>Tracks</button>
               <button type="button" aria-pressed={libraryView==='artwork'} onClick={()=>setLibraryView('artwork')}>Album artwork</button>
             </div>
+            {!!selected.length && <div className="selection-tools" role="group" aria-label="Checked track actions">
+              <span>{selected.length} checked</span>
             {candidates.length>0 && <button disabled={library.readOnly} title="Convert selected non-MP3 tracks to 320 kbps MP3"
               onClick={convertSelected}>To MP3 ({candidates.length})</button>}
             <button disabled={!selected.length || library.readOnly || unsupportedTags} onClick={()=>setReviewTitles(true)}>Titles from filenames</button>
@@ -461,32 +494,45 @@ export function App() {
             <button disabled={!selected.length} onClick={e=>setPicker({tracks:selected,anchor:e.currentTarget})}>+ Playlist</button>
             <button className="delete-track" disabled={ids.length!==1 || library.readOnly}
               title="Select one track to delete it from the drive" onClick={()=>setDeleting(selected[0])}>Delete track</button>
+            </div>}
             </div>
           </div>
-          <div className="library">
-            <FolderTree openFolder={openFolder} convert={library.readOnly ? undefined : relative=>showOther(relative,'folder')} otherFolders={library.otherFolders} showOther={showOther} findOther={findOther} updatedFolders={library.updatedFolders} root={tree} loaded={loaded} branch={selection.branch}
-              select={branch=>change({branch})} toggle={toggle} sync={sync} organize={library.readOnly ? undefined : previewAlbums}/>
+          <SplitWorkspace context={<FolderTree openFolder={openFolder} convert={library.readOnly ? undefined : relative=>showOther(relative,'folder')} otherFolders={library.otherFolders} showOther={showOther} findOther={findOther} updatedFolders={library.updatedFolders} root={tree} loaded={loaded} branch={selection.branch}
+              select={branch=>change({branch})} toggle={toggle} sync={sync} organize={library.readOnly ? undefined : previewAlbums}/>} inspector={<>
+            {inspectedTrack && <div className="inspected-track">
+              <strong>{inspectedTrack.title || filenameTitle(inspectedTrack.name)}</strong>
+              <small>{inspectedTrack.name}</small>
+              <button type="button" onClick={()=>showInfo(inspectedTrack)}>File information</button>
+            </div>}
+            <TagEditor readOnly={library.readOnly || unsupportedTags} rows={selected.length ? selected : visible} count={ids.length} draft={selection.draft} suggestions={suggestions}
+            titleDraft={ids.length===1 ? selection.titles[ids[0]] : undefined}
+            editTitle={title=>change({titles:{...selection.titles,[ids[0]]:title}})}
+            change={draft=>change({draft})} save={patch=>reviewTags({session,rows:selected,patch})}/>
+          <small className="editor-note" role="status">{status || (unsupportedTags ? 'Tag editing is available for MP3 and FLAC only. Select those formats to edit.' :
+            (selected.length ? selected : visible).some(row=>row.legacy)
+            ? 'ID3v1 · 30 bytes per text field · Standard genres · Windows-1251 for Cyrillic'
+            : 'Only edited fields are saved. Blank fields stay unchanged. No backups are created.')}</small>
+          </>}>
+            {!session ? <section className="library-empty" aria-label="Library status">
+              <p>{busy ? 'Restoring library…' : knownRoots.length ? 'Reconnect a saved drive or choose another folder.' : 'Choose a folder or mounted USB drive to browse music.'}</p>
+            </section> : <>
             {libraryView==='artwork' && <AlbumArtworkGrid rows={visible} open={(folder,album)=>{
               const branch = folder ? folder.split('/').map(name=>JSON.stringify(['folder',name])) : []
               change({branch,album:album || '',ids:[]})
               setLibraryView('tracks')
             }}/>}
-            {libraryView==='tracks' && <TrackTable showInfo={showInfo} tryFix={row=>tryFix(row)} rows={visible} ids={ids} select={ids=>change({ids})}
+            {libraryView==='tracks' && <TrackTable showInfo={showInfo} tryFix={row=>tryFix(row)} rows={visible} ids={ids}
+              empty={rows.length && (selection.search || selection.artist || selection.album || selection.genre || selection.missing)
+                ? 'No loaded tracks match these filters.' : loaded.includes(selectedFolder) ? 'No tracks in this folder.' : 'Choose a folder to load tracks.'}
+              select={ids=>change({ids})}
               addToPlaylist={(tracks,anchor)=>setPicker({tracks,anchor})}
-              readOnly={library.readOnly} remove={setDeleting}
+              readOnly={library.readOnly} remove={setDeleting} inspect={row=>setInspected(row.name)} play={row=>playback.current?.play(visible,row.id)}
               useTitle={(id,title)=>change({ids:[id],titles:{...selection.titles,[id]:title}})}/>}
-          </div>
-          <TagEditor readOnly={library.readOnly || unsupportedTags} rows={selected.length ? selected : visible} count={ids.length} draft={selection.draft} suggestions={suggestions}
-            titleDraft={ids.length===1 ? selection.titles[ids[0]] : undefined}
-            editTitle={title=>change({titles:{...selection.titles,[ids[0]]:title}})}
-            change={draft=>change({draft})} save={save}/>
-          <small className="editor-note" role="status">{status || (unsupportedTags ? 'Tag editing is available for MP3 and FLAC only. Select those formats to edit.' :
-            (selected.length ? selected : visible).some(row=>row.legacy)
-            ? 'ID3v1 · 30 bytes per text field · Standard genres · Windows-1251 for Cyrillic'
-            : 'Only edited fields are saved. Blank fields stay unchanged. No backups are created.')}</small>
+            </>}
+          </SplitWorkspace>
         </div>
-      </div>
-    </fieldset>
+      </AppShell>
+      </PlaybackBoundary>
     {repair && <dialog className="error-dialog title-review" ref={el=>{if (el && !el.open) el.showModal()}}
       onCancel={()=>setRepair(null)} aria-labelledby="repair-heading">
       <h2 id="repair-heading">Try fix</h2>
@@ -501,6 +547,23 @@ export function App() {
         {!repair.error && !library.readOnly && <button onClick={()=>tryFix(repair,true)}>Repair tag</button>}
       </div>
     </dialog>}
+    {tagReview && <ReviewDialog title={'Update '+tagReview.rows.length+(tagReview.rows.length===1 ? ' track?' : ' tracks?')} close={()=>reviewTags(undefined)}
+      action="Save tags" confirm={()=>{
+        reviewTags(undefined)
+        if (!library.readOnly && tagReview.session===session) {
+          const targets=tagReview.rows.flatMap(row=>row.id && available.has(row.id) ? [row.id] : [])
+          if (targets.length===tagReview.rows.length) void save(tagReview.patch,false,undefined,targets)
+          else setProblem('The selected tracks changed. Review the update again.')
+        }
+      }}>
+      <strong>{root}</strong>
+      {tagReview.rows.map(row=><div className="tag-review-row" key={row.name}>
+        <strong>{row.name}</strong>
+        {(Object.keys(tagReview.patch) as (keyof Patch)[]).filter(key=>row[key]!==tagReview.patch[key]).map(key=>
+          <small key={key}>{key} · {row[key] || 'Missing'} → {tagReview.patch[key]}</small>)}
+      </div>)}
+      <small>This updates the files directly. No backup will be created. Keep the drive connected.</small>
+    </ReviewDialog>}
     {reviewTitles && <TitleDialog rows={selected} cancel={()=>setReviewTitles(false)}
       apply={()=>{setReviewTitles(false); save({},true)}}/>}
     {picker && <PlaylistPicker picker={picker} lists={library.playlists} close={()=>setPicker(null)} send={playlist}/>}
@@ -513,12 +576,11 @@ export function App() {
     {organizing && <OrganizationDialog session={session} root={root} ids={ids}
       cancel={()=>setOrganizing(false)} complete={finishOrganization}/>}
     {deleting && <DeleteDialog path={root.replace(/\/$/,'')+'/'+deleting.name}
+      playlists={library.playlists.filter(list=>!list.smart && list.paths.includes(deleting.name)).map(list=>list.name)}
       cancel={()=>setDeleting(null)} confirm={removeTrack}/>}
-    {healthOpen && <HealthDialog duplicates={session ? group=>{setDuplicateTarget(group ? {group,updated:healthReport?.updatedAt} : undefined);setHealthOpen(false);setTab('duplicates')} : undefined}
-      session={session} root={root} report={healthReport} setReport={setHealthReport} changed={adoptLibrary} close={()=>setHealthOpen(false)}/>}
     {info && <FileInfoDialog info={info} close={()=>setInfo(null)}/>}
-    {!!knownRoots.length && !session && <LibraryPicker roots={knownRoots} busy={busy}
-      choose={path=>open(path!==undefined,path)} close={()=>setKnownRoots([])}/>}
+    {!!knownRoots.length && !session && !dismissedRoots && <LibraryPicker roots={knownRoots} busy={busy}
+      choose={path=>open(path!==undefined,path)} close={()=>dismissRoots(true)}/>}
     {problem && <ErrorDialog message={problem} dismiss={()=>setProblem('')}/>}
   </main>
 }

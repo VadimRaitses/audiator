@@ -2,7 +2,8 @@ import type { AppleGenreMatch, DiscoveryAction, DiscoveryEdit, DiscoveryResult, 
 import type { CollectionAction, CollectionResult, DuplicateAction, DuplicateResult, HealthProgress, Artwork, FileInfo, PlaylistAction, PlaylistResult } from '../model'
 import type { LibraryView, SaveResult, Patch, Suggestions, AlbumPlan, AlbumMove, OtherFile, ConversionResult } from '../model'
 import type { OrganizationRequest, OrganizationResult } from '../organization'
-import type { AnalysisAction, AnalysisResponse } from '../audio-analysis'
+import type { AnalysisAction, AnalysisResponse, AudioRecoveryAction, AudioRecoveryResult } from '../audio-analysis'
+import type { SmartPlaylistDefinition, SmartPlaylistPreview } from '../smart-playlist'
 
 export type TagMigrationEncoding = 'unicode' | 'latin1'
 export interface TagMigrationTrack {
@@ -29,11 +30,12 @@ function requestToken() {
   return document.querySelector<HTMLMetaElement>('meta[name=token]')!.content
 }
 
-async function post<T>(action:string, body:object = {}, busyRetries=0):Promise<T> {
+async function post<T>(action:string, body:object = {}, busyRetries=0, signal?:AbortSignal):Promise<T> {
   const token = requestToken()
   while (true) {
+    signal?.throwIfAborted()
     const response = await fetch('/'+action, {
-      method:'POST', headers:{'X-Token':token}, body:JSON.stringify(body)
+      method:'POST', headers:{'X-Token':token}, body:JSON.stringify(body), signal
     })
     if (!response.ok) throw Error('Server unavailable. Refresh the page.')
     const data = await response.json()
@@ -41,7 +43,7 @@ async function post<T>(action:string, body:object = {}, busyRetries=0):Promise<T
       if (action === 'restore') return data
       throw Error('No response data. Check the drive connection and retry.')
     }
-    if ((action === 'restore' || action === 'collections') && data.busy) {
+    if (!signal && (action === 'restore' || action === 'collections') && data.busy) {
       await new Promise(resolve => setTimeout(resolve,300))
       continue
     }
@@ -63,14 +65,15 @@ async function post<T>(action:string, body:object = {}, busyRetries=0):Promise<T
 
 export const api = {
   audioAnalysis:(session:string,action:AnalysisAction)=>post<AnalysisResponse>('audio-analysis',{session,action},3),
+  recoverAudio:(session:string,action:AudioRecoveryAction)=>post<AudioRecoveryResult>('recover-audio',{session,action}),
   collections:(action:CollectionAction)=>post<CollectionResult>('collections',{action}),
   duplicates:(session:string,action:DuplicateAction)=>post<DuplicateResult>('duplicates',{session,action},
     action.kind==='list' || action.kind==='inspect' ? 8 : 0),
   savedHealth:(session:string,known?:number)=>post<HealthProgress>('health',{session,action:'latest',known}),
   health:(session:string,action:'start'|'status'|'cancel',deep=false,compare=false)=>
     post<HealthProgress>('health',{session,action,deep,compare}),
-  tagMigrationList:(session:string)=>
-    post<TagMigrationList>('api/tag-migration/list',{session},8),
+  tagMigrationList:(session:string,path?:string)=>
+    post<TagMigrationList>('api/tag-migration/list',{session,path},8),
   tagMigrationPreview:(session:string,paths:string[],encoding:TagMigrationEncoding)=>
     post<TagMigrationPreview>('api/tag-migration/preview',{session,paths,encoding},8),
   tagMigrationApply:(session:string,token:string)=>
@@ -90,6 +93,13 @@ export const api = {
   repair:(session:string,name:string,applyId?:string)=>
     post<{library:LibraryView,outcome:'padding'|'counter'|'none'|'fixed'|'reloaded'}>('repair',{session,name,applyId}),
   playlist: (session:string,action:PlaylistAction)=>post<PlaylistResult>('playlist',{session,action}),
+  smartPlaylistPreview: (session:string,smart:SmartPlaylistDefinition,seed:string,signal?:AbortSignal)=>
+    post<SmartPlaylistPreview>('smart-playlist-preview',{session,smart,seed},3,signal),
+  collectionSmartPlaylistPreview: async(root:string,smart:SmartPlaylistDefinition,seed:string,signal?:AbortSignal)=>{
+    const {preview} = await post<CollectionResult>('collections',{action:{kind:'preview-smart',root,smart,seed}},3,signal)
+    if (!preview) throw Error('Playlist preview is unavailable.')
+    return preview
+  },
   restore: (root?:string) => post<LibraryView | {knownRoots:string[],session?:undefined} | null>('restore',{root}),
   choose: () => post<LibraryView>('scan'),
   folder: (session:string, relative:string, open:boolean) =>

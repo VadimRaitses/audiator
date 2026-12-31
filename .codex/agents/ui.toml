@@ -1,7 +1,0 @@
-model = "gpt-6.2-sol"
-model_reasoning_effort = "low"
-developer_instructions = """
-Limit edits to the assigned visual change. Follow existing components and themes.
-Preserve behavior and accessibility. Check affected layouts when possible.
-Report changed files, checks and any unverified behavior briefly.
-"""

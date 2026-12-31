@@ -37,9 +37,9 @@ test('player streams only registered, unchanged track bytes',async t=>{
   assert.equal((await request('track'))[0],409)
 })
 
-test('player shows selected title, controls and progress without preloading',()=>{
-  const render = track=>renderToStaticMarkup(createElement(Player,{rows:track?[track]:[]}))
-  assert.match(render(),/Open a folder to play music/)
+test('idle player shows the proposed track and controls without preloading',()=>{
+  const render = track=>renderToStaticMarkup(createElement(Player,{session:track?'session':'',rows:track?[track]:[]}))
+  assert.match(render(),/Choose a folder to play music/)
   const html = render({id:'id',title:'Home',artist:'Sevendust'})
   assert.match(html,/Home/)
   assert.match(html,/▶ Play/)
@@ -47,13 +47,12 @@ test('player shows selected title, controls and progress without preloading',()=
   assert.match(html,/<input[^>]*type="range"[^>]*aria-label="Playback progress"[^>]*disabled/)
   assert.match(html,/step="0.1"/)
   assert.doesNotMatch(html,/<audio[^>]*src=/)
-  assert.match(html,/Album artwork/)
-  assert.match(html,/google.com\/search\?q=Sevendust/)
+  assert.doesNotMatch(html,/Album artwork/)
 })
 
 test('folder playback starts at the first playable track or selected track',()=>{
   const rows = [{error:'unreadable'},{id:'a',title:'First'},{id:'b',title:'Second'}]
-  const render = startId=>renderToStaticMarkup(createElement(Player,{rows,startId}))
+  const render = startId=>renderToStaticMarkup(createElement(Player,{session:'session',rows,startId}))
   assert.match(render(),/First/)
   assert.match(render('b'),/Second/)
   for (const label of ['Previous track','Next track','Shuffle']) assert.ok(render().includes(label))
@@ -70,4 +69,54 @@ test('shuffle visits each track once and previous retraces the order',()=>{
   assert.equal(adjacent(order,order[3],1,true),undefined)
   assert.equal(adjacent(order,order[3],1),order[0])
   assert.equal(adjacent(order,order[0],-1),order[3])
+})
+
+
+test('audition preserves a playing or paused main source and never plays it during a handoff',()=>{
+  const {auditionController}=require('../src/ui/audition')
+  const modes=[]
+  const owner=auditionController(label=>modes.push(label))
+  const media=(paused,position)=>({paused,ended:false,position,plays:0,
+    pause(){this.paused=true},play(){this.plays++;this.paused=false;return Promise.resolve()}})
+  const main=media(false,17)
+  const waveform=media(true,0)
+  const copies=media(true,0)
+  owner.setMain(main)
+  owner.begin(waveform,'Waveform audition')
+  void waveform.play()
+  assert.ok(main.paused)
+  owner.begin(copies,'Audition A/B')
+  assert.ok(waveform.paused)
+  assert.equal(main.plays,0)
+  void copies.play()
+  owner.end(waveform)
+  assert.ok(!copies.paused)
+  owner.end(copies)
+  assert.ok(copies.paused)
+  assert.ok(!main.paused)
+  assert.equal(main.position,17)
+  assert.equal(main.plays,1)
+  main.pause()
+  owner.begin(waveform,'Waveform audition')
+  owner.end()
+  assert.ok(main.paused)
+  assert.equal(main.plays,1)
+  assert.deepEqual(modes,['Waveform audition','Audition A/B','','Waveform audition',''])
+})
+
+test('session invalidation and replacing the source discard the audition snapshot',()=>{
+  const {auditionController}=require('../src/ui/audition')
+  const owner=auditionController(()=>{})
+  const main={paused:false,ended:false,pause(){this.paused=true},play(){assert.fail('Invalid source resumed')}}
+  const audition={...main}
+  owner.setMain(main)
+  owner.begin(audition,'Audition A/B')
+  owner.invalidate()
+  owner.end()
+  assert.ok(audition.paused)
+  main.paused=false
+  owner.begin(audition,'Audition A/B')
+  owner.setMain(undefined)
+  owner.end()
+  assert.ok(main.paused)
 })

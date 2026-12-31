@@ -46,6 +46,36 @@ test('supports MP3 and promptly cancels an in-flight decode', {skip}, async t=>{
   await assert.rejects(aborted,{name:'AbortError'})
 })
 
+test('recovers isolated MP3 frame errors, flags gaps and rejects extensive damage', {
+  skip: skip || (spawnSync('ffprobe',['-version'],{stdio:'ignore'}).status!==0 && 'FFprobe unavailable')
+}, async t=>{
+  const file = await fixture(t,'mp3','sine=frequency=440:sample_rate=44100',2)
+  const clean = await fs.readFile(file)
+  const {packets} = JSON.parse(execFileSync('ffprobe',
+    ['-v','error','-show_packets','-show_entries','packet=pos,size','-of','json',file]))
+  const damaged = Buffer.from(clean)
+  const spoil = ({pos}) => damaged.fill(255,Number(pos)+4,Number(pos)+20)
+  spoil(packets[24])
+  await fs.writeFile(file,damaged)
+
+  const waveform = await analyzeWaveform(file,new AbortController().signal)
+  assert.match(waveform.warning,/waveform may contain gaps/)
+  assert.ok(Math.abs(waveform.duration-2)<0.02)
+  assert.ok(waveform.peaks.some(([,max])=>max>0.08))
+  assert.deepEqual(await fs.readFile(file),damaged)
+
+  packets.slice(24,42).forEach(spoil)
+  await fs.writeFile(file,damaged)
+  await assert.rejects(analyzeWaveform(file,new AbortController().signal),/Too many MP3 frames/)
+  assert.deepEqual(await fs.readFile(file),damaged)
+})
+
+test('reports when a file contains no decodable MP3 audio', {skip}, async t=>{
+  const file = await fixture(t,'mp3','sine=frequency=440:sample_rate=44100',1)
+  await fs.writeFile(file,Buffer.alloc(8192))
+  await assert.rejects(analyzeWaveform(file,new AbortController().signal),/No decodable MP3 audio/)
+})
+
 test('rejects an unsupported decoder input and pre-aborted jobs',async ()=>{
   await assert.rejects(analyzeWaveform('test.wav',new AbortController().signal),/MP3 and FLAC/)
   await assert.rejects(analyzeWaveform('test.mp3',AbortSignal.abort()),{name:'AbortError'})

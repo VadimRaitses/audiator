@@ -42,20 +42,48 @@ function readHeader(bytes:Buffer) {
   }
 }
 
+class Mp3FrameError extends Error {}
+export class AudioDecodeError extends Error {}
+export const frameErrorPattern = /Error while decoding MPEG audio frame|Error submitting packet to decoder|Error while decoding stream/i
+export function excessiveMp3FrameErrors(count:number,duration:number) {
+  return count>Math.max(2,Math.floor(duration))
+}
+
 export async function analyzeWaveform(file:string, signal:AbortSignal):Promise<Waveform> {
-  await waitForLibraryRead(signal)
+  signal.throwIfAborted()
   const format = /\.mp3$/i.test(file) ? 'mp3' : /\.flac$/i.test(file) ? 'flac' : undefined
   if (!format) throw Error('Audio analysis supports MP3 and FLAC.')
+  try { return await decodeWaveform(file,signal,format) }
+  catch (error) {
+    if (!(error instanceof Mp3FrameError)) throw error
+    return decodeWaveform(file,signal,format,true)
+  }
+}
+
+async function decodeWaveform(file:string, signal:AbortSignal, format:'mp3'|'flac', recover=false):Promise<Waveform> {
+  await waitForLibraryRead(signal)
   const child = spawn('ffmpeg',[
-    '-nostdin','-v','error','-xerror','-protocol_whitelist','file,pipe',
+    '-nostdin','-v',recover ? 'repeat+error' : 'error',...(recover ? ['-max_error_rate','0.05'] : ['-xerror']),
+    '-protocol_whitelist','file,pipe',
     '-threads','1','-f',format,'-i',file,'-map','0:a:0','-vn','-sn','-dn',
-    '-filter_threads','1','-ar',String(sampleRate),'-c:a','pcm_s16le',
+    '-filter_threads','1',
+    // Fill timestamp gaps during recovery so the waveform still follows playback.
+    ...(recover ? ['-af',`aresample=${sampleRate}:async=1:min_hard_comp=0.001:first_pts=0`] : ['-ar',String(sampleRate)]),
+    '-c:a','pcm_s16le',
     '-fflags','+bitexact','-f','wav','pipe:1'
   ],{signal,killSignal:'SIGKILL',windowsHide:true,stdio:['ignore','pipe','pipe']})
   let childError:NodeJS.ErrnoException|undefined, stderr = '', stalled = false
+  let reportedFrameErrors = 0, pendingMessage = ''
   child.once('error',error=>{childError=error})
   child.stderr.on('data',(chunk:Buffer)=>{
     if (stderr.length<1024) stderr+=chunk.toString('utf8',0,1024-stderr.length)
+    if (recover) {
+      const lines = (pendingMessage+chunk.toString('utf8')).split('\n')
+      pendingMessage = (lines.pop() ?? '').slice(-1024)
+      for (const line of lines) {
+        if (frameErrorPattern.test(line)) reportedFrameErrors++
+      }
+    }
   })
   const completed = new Promise<number|null>(resolve=>child.once('close',resolve))
   const stopStalledDecode = () => {
@@ -131,17 +159,31 @@ export async function analyzeWaveform(file:string, signal:AbortSignal):Promise<W
     if (childError?.code==='ENOENT') throw Object.assign(Error('Install FFmpeg to analyze audio.'),{code:'FFMPEG_MISSING'})
     if (stalled) throw Error('Audio decoding stopped responding. Check that the drive is connected.')
     if (childError || code!==0 || pending.length || !totalFrames) {
-      const detail = stderr.trim().split('\n').at(-1)
-      throw Error(detail ? 'Could not decode audio: '+detail : 'Could not decode audio.')
+      if (format==='mp3' && !recover && !childError && code!==0 &&
+          /\[(?:dec:)?mp3\w*\s[^\]\n]*\].*(?:header missing|invalid (?:data|frame)|error (?:submitting|processing|while decoding))/i.test(stderr))
+        throw new Mp3FrameError()
+      const detail = stderr.split('\n').map(line=>line.replace(/^(?:\[[^\]\n]+\]\s*)+/,'').trim())
+        .find(line=>line && !/^(?:task finished|terminating thread|last message repeated|conversion failed)/i.test(line))
+      const detailMessage = detail ? 'Could not decode audio: '+detail.slice(0,200) : 'Could not decode audio.'
+      if (childError || code===null || /input\/output error|permission denied|operation not permitted|no such file|device not configured/i.test(stderr))
+        throw Error(detailMessage)
+      if (format==='mp3' && !totalFrames) throw new AudioDecodeError('No decodable MP3 audio was found.')
+      if (recover && code===69) throw new AudioDecodeError('Too many MP3 frames could not be decoded for a reliable waveform.')
+      throw new AudioDecodeError(detailMessage)
     }
+    const duration = totalFrames/sampleRate
+    // FFmpeg can conceal and report damaged frames without counting a decode failure.
+    if (recover && excessiveMp3FrameErrors(reportedFrameErrors,duration))
+      throw new AudioDecodeError('Too many MP3 frames could not be decoded for a reliable waveform.')
     if (bucket.frames) buckets.push(bucket)
     return {
-      duration:totalFrames/sampleRate,
+      duration,
       peaks:buckets.map(({min,max})=>[Math.round(min/32768*10000)/10000,Math.round(max/32768*10000)/10000]),
       loudness:buckets.map(({squares,frames})=>{
         const db = 10*Math.log10(squares/(frames*channels*32768**2))
         return Math.max(quietest,Math.round(db*10)/10)
-      })
+      }),
+      ...(recover && {warning:'Some MP3 frames could not be decoded. The waveform may contain gaps.'})
     }
   } catch (error) {
     signal.throwIfAborted()

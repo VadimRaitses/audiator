@@ -1,7 +1,10 @@
+import type { LibraryView } from './model'
+
 export interface Waveform {
   duration: number
   peaks: [number,number][]
   loudness: number[]
+  warning?: string
 }
 
 export interface AnalysisTrack {
@@ -13,12 +16,33 @@ export interface AnalysisTrack {
   album?: string
   title?: string
   cached: boolean
+  issue?: AnalysisIssue
+  tagVersions?: string[]
 }
 
 export interface AnalysisDetail {
   path: string
   audio?: string
   waveform?: Waveform
+  issue?: AnalysisIssue
+}
+
+export interface AnalysisIssue {
+  kind: 'warning'|'failed'
+  message: string
+}
+
+export function hasLegacyMp3Tags(versions?:string[]):boolean {
+  return !!versions?.some(version=>version.toLowerCase()==='id3v2.2') ||
+    (versions?.length===1 && /^ID3v1(?:\.1)?$/i.test(versions[0]))
+}
+
+export type AudioRecoveryAction = {kind:'preview',path:string}|{kind:'apply',token:string}
+export interface AudioRecoveryResult {
+  preview?: {token:string,source:string,destination:string}
+  output?: string
+  library?: LibraryView
+  warning?: string
 }
 
 export interface AnalysisJob {

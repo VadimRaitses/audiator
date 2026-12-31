@@ -10,7 +10,7 @@ import { healthIdentity } from './volume'
 import { displayLegacyTags } from './id3v1'
 import { readMetadata } from './tag-file'
 import { mediaTags } from './media'
-import { editPlaylist, playlists } from './playlists'
+import { editPlaylist, playlists, previewPlaylist } from './playlists'
 import { initHealth, savedReport } from './health-store'
 import { loadFolders } from './catalog'
 import { coverName } from './artwork'
@@ -230,6 +230,7 @@ export async function collections(action:CollectionAction,database=databasePath)
       return {progress}
     }
     if (action.kind==='read') return {root,rows:snapshot(db,location),lists:playlists(library)}
+    if (action.kind==='preview-smart') return {preview:previewPlaylist(library,action.smart,action.seed)}
     if (action.kind==='playlist') {
       const adding=action.edit.kind==='add' || action.edit.kind==='create'
       const names=new Set(adding ? snapshot(db,location).map(t=>t.name).filter(name=>validName(root,name)) : [])

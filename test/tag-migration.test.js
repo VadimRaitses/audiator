@@ -34,6 +34,8 @@ test('Library health migrates an indexed ID3v1 MP3 and restores its exact bytes 
   const initial = await tagMigration('list',{})
   assert.deepEqual(initial.tracks,[{path:name,versions:['ID3v1']}])
   assert.equal(initial.canUndo,false)
+  assert.deepEqual((await tagMigration('list',{path:name})).tracks,initial.tracks)
+  assert.deepEqual((await tagMigration('list',{path:'../Outside.mp3'})).tracks,[])
 
   const stale = await tagMigration('preview',{paths:[name],encoding:'latin1'})
   await fs.appendFile(file,'changed')
